@@ -12,7 +12,7 @@
 - Offline-first persistence:
   - Room DB (`baonko.db`) for baon & purchase history (`Amount + Note`)
   - Preferences DataStore (`baonko_settings`) for user settings (name, currency, theme, reminder time, Reset daily vs. Carry over toggle)
-  - WorkManager (`DailyBaonReminderWorker`) using self-rescheduling `OneTimeWorkRequest`s (`ExistingWorkPolicy.REPLACE`) tracked by timezone/offset signature so time edits and DST/timezone shifts apply reliably
+  - WorkManager (`DailyBaonReminderWorker`) using self-rescheduling `OneTimeWorkRequest`s tracked by timezone/offset signature: external callers (Settings edits, `MainActivity.onResume` timezone sync) use `ExistingWorkPolicy.REPLACE`/`KEEP`, while the worker saves the zone signature first, runs `pruneWork()`, and schedules the next day as its final non-retrying step via `ExistingWorkPolicy.APPEND_OR_REPLACE` (with capped retries and isolated `baonko_test_reminder_work` for test runs)
 
 ## Architecture Conventions
 - Keep the project simple, readable, and single-module (`:app`).
@@ -29,12 +29,15 @@
   - Keep explicit `surfaceContainerLow` colors in both Light and Dark schemes so cards remain legible in Dark Mode, and keep `CoinsGraphic` driven dynamically by the live balance and `currencySymbolFor(currency)`.
 - **Core Safety & Data Invariants:**
   - **Monetary Math:** Keep balance calculations and formatting normalized to integer cents (`Long` / `normalizeAmount`), validate entry amounts in `0.01..999_999_999.99` (max 2 decimals), and pass explicit `Locale` in unit tests.
-  - **Single-Query Rollover:** Derive today's entries and carried-over balance atomically from one Room query (`observeEntriesUpToDate(dateKey)` with `dateKey <= :dateKey`) and refresh `todayDateKey` on `ON_RESUME`.
+  - **Single-Query Rollover & Timezone Refresh:** Derive today's entries and carried-over balance atomically from one Room query (`observeEntriesUpToDate(dateKey)` with `dateKey <= :dateKey`) and refresh both `todayDateKey` and `ZoneId.systemDefault()` on `ON_RESUME` (plus timezone sync in `MainActivity.onResume`).
+  - **Settings, Startup & Persistence Safety:** Use a single nullable `StateFlow<UserSettings?>` in `SettingsViewModel` (and `HomeUiState.isLoaded` + `DataStoreSettingsRepository.lastKnownSettings`) to avoid default/theme flashes and two-flow races; run Settings writes/reschedules on a serialized app-level `persistenceScope` so immediate Back navigation doesn't cancel them; keep `ReplaceFileCorruptionHandler` on DataStore.
+  - **Unicode & 200% Font-Scale Layouts:** Keep emoji/surrogate truncation (`takeSafeChars`, `currencySymbolFor`) in pure Kotlin (no `android.icu` in JVM-tested models); use `heightIn(min = 52.dp)` on buttons and adapt dense rows / `TimePicker` for `<360dp` width or `fontScale >= 1.4f`.
   - **Navigation & Compose State:** Always guard `backStack.size > 1` before popping `NavDisplay`, keep `rememberViewModelStoreNavEntryDecorator()` wired, use `rememberSaveable` for dialog/form states, and keep `Modifier` as the first optional parameter on reusable composables.
   - **Workflow Guardrails:** Stay on the user's current Git branch and keep dependency versions pinned in `gradle/libs.versions.toml` unless explicitly asked to change them.
 
 ## How to Check Your Work
 - Run `.\gradlew.bat lint testDebugUnitTest assembleDebug` after edits to verify 0 lint errors, passing unit tests, and debug APK compilation (`gradlew.bat` automatically falls back to Android Studio's JBR if `JAVA_HOME` is unset).
+- When changing date/time/number formatting or casing logic, also verify unit tests under a non-US locale (e.g., `$env:JAVA_TOOL_OPTIONS="-Duser.language=tr -Duser.country=TR"; .\gradlew.bat testDebugUnitTest --rerun-tasks --no-configuration-cache`).
 - Visually inspect UI updates with **Android Compose Preview** or an emulator via **Android Device Hub**.
 
 ## How to Help Me

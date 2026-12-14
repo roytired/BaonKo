@@ -1,0 +1,101 @@
+package com.baonko.app.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.baonko.app.model.AppThemeMode
+import com.baonko.app.model.UserSettings
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+// Top-level singleton DataStore delegate for user settings
+private val Context.baonSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "baonko_settings"
+)
+
+/**
+ * Clean contract for reading and saving user settings offline.
+ */
+interface SettingsRepository {
+    val settingsFlow: Flow<UserSettings>
+    suspend fun updateUserName(name: String)
+    suspend fun updateCurrency(currency: String)
+    suspend fun updateThemeMode(themeMode: AppThemeMode)
+    suspend fun updateReminderTime(hour: Int, minute: Int)
+    suspend fun updateCarryOverLeftover(carryOver: Boolean)
+}
+
+/**
+ * Offline implementation backed by Jetpack Preferences DataStore.
+ */
+class DataStoreSettingsRepository(
+    context: Context
+) : SettingsRepository {
+
+    private val dataStore = context.applicationContext.baonSettingsDataStore
+
+    override val settingsFlow: Flow<UserSettings> = dataStore.data.map { prefs ->
+        UserSettings(
+            userName = prefs[KEY_USER_NAME] ?: "Juan",
+            currency = prefs[KEY_CURRENCY] ?: "Pesos",
+            themeMode = AppThemeMode.fromStoredName(prefs[KEY_THEME_MODE]),
+            reminderHour = prefs[KEY_REMINDER_HOUR] ?: 7,
+            reminderMinute = prefs[KEY_REMINDER_MINUTE] ?: 0,
+            carryOverLeftover = prefs[KEY_CARRY_OVER_LEFTOVER] ?: false
+        )
+    }
+
+    override suspend fun updateUserName(name: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_USER_NAME] = name
+        }
+    }
+
+    override suspend fun updateCurrency(currency: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CURRENCY] = currency
+        }
+    }
+
+    override suspend fun updateThemeMode(themeMode: AppThemeMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_THEME_MODE] = themeMode.name
+        }
+    }
+
+    override suspend fun updateReminderTime(hour: Int, minute: Int) {
+        dataStore.edit { prefs ->
+            prefs[KEY_REMINDER_HOUR] = hour.coerceIn(0, 23)
+            prefs[KEY_REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    override suspend fun updateCarryOverLeftover(carryOver: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CARRY_OVER_LEFTOVER] = carryOver
+        }
+    }
+
+    companion object {
+        private val KEY_USER_NAME = stringPreferencesKey("user_name")
+        private val KEY_CURRENCY = stringPreferencesKey("currency")
+        private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_REMINDER_HOUR = intPreferencesKey("reminder_hour")
+        private val KEY_REMINDER_MINUTE = intPreferencesKey("reminder_minute")
+        private val KEY_CARRY_OVER_LEFTOVER = booleanPreferencesKey("carry_over_leftover")
+
+        @Volatile
+        private var INSTANCE: DataStoreSettingsRepository? = null
+
+        fun getInstance(context: Context): DataStoreSettingsRepository {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: DataStoreSettingsRepository(context).also { INSTANCE = it }
+            }
+        }
+    }
+}

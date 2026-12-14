@@ -19,13 +19,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import com.baonko.app.data.DataStoreSettingsRepository
 import com.baonko.app.model.AppThemeMode
-import com.baonko.app.model.UserSettings
 import com.baonko.app.notifications.BaonNotificationHelper
 import com.baonko.app.notifications.ReminderScheduler
 import com.baonko.app.ui.theme.BaonKoTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -35,38 +35,47 @@ class MainActivity : ComponentActivity() {
 
         val settingsRepository = DataStoreSettingsRepository.getInstance(applicationContext)
 
-        // Ensure the notification channel exists and the once-per-24h reminder is scheduled
+        // Ensure the notification channel exists and daily reminder matches the current timezone/DST
         BaonNotificationHelper.ensureChannelExists(applicationContext)
         lifecycleScope.launch {
-            val savedSettings = settingsRepository.settingsFlow.first()
-            ReminderScheduler.scheduleDailyReminder(
-                context = applicationContext,
-                hour = savedSettings.reminderHour,
-                minute = savedSettings.reminderMinute,
-                policy = ExistingPeriodicWorkPolicy.KEEP
-            )
+            try {
+                val savedSettings = settingsRepository.settingsFlow.first()
+                val currentZoneSignature = ReminderScheduler.currentZoneSignature()
+                if (savedSettings.lastReminderZoneSignature != currentZoneSignature) {
+                    ReminderScheduler.scheduleDailyReminder(
+                        context = applicationContext,
+                        hour = savedSettings.reminderHour,
+                        minute = savedSettings.reminderMinute,
+                        policy = ExistingWorkPolicy.REPLACE
+                    )
+                    settingsRepository.updateLastReminderZoneSignature(currentZoneSignature)
+                } else {
+                    ReminderScheduler.scheduleDailyReminder(
+                        context = applicationContext,
+                        hour = savedSettings.reminderHour,
+                        minute = savedSettings.reminderMinute,
+                        policy = ExistingWorkPolicy.KEEP
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Avoid crashing startup if settings or WorkManager encounter transient errors
+            }
         }
 
         enableEdgeToEdge()
         setContent {
-            // Prompt on startup for notification permission (Android 13+ / API 33+)
+            // Prompt once on startup for notification permission (Android 13+ / API 33+)
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { /* Permission granted or denied; WorkManager checks safely before posting */ }
 
-            LaunchedEffect(Unit) {
-                if (
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    !BaonNotificationHelper.hasNotificationPermission(this@MainActivity)
-                ) {
-                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
-
-            val settings by settingsRepository.settingsFlow.collectAsStateWithLifecycle(
-                initialValue = UserSettings()
+            val settingsState by settingsRepository.settingsFlow.collectAsStateWithLifecycle(
+                initialValue = null
             )
-            val useDarkTheme = when (settings.themeMode) {
+
+            val useDarkTheme = when (settingsState?.themeMode ?: AppThemeMode.SYSTEM) {
                 AppThemeMode.SYSTEM -> isSystemInDarkTheme()
                 AppThemeMode.LIGHT -> false
                 AppThemeMode.DARK -> true
@@ -87,12 +96,28 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            val loadedSettings = settingsState
+            if (loadedSettings != null) {
+                LaunchedEffect(loadedSettings.hasRequestedNotificationPermission) {
+                    if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !loadedSettings.hasRequestedNotificationPermission &&
+                        !BaonNotificationHelper.hasNotificationPermission(this@MainActivity)
+                    ) {
+                        settingsRepository.markNotificationPermissionRequested()
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            }
+
             BaonKoTheme(darkTheme = useDarkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainNavigation()
+                    if (loadedSettings != null) {
+                        MainNavigation()
+                    }
                 }
             }
         }

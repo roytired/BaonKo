@@ -15,6 +15,9 @@ interface BaonEntryDao {
     @Query("SELECT * FROM baon_entries WHERE dateKey = :dateKey ORDER BY timestampMillis DESC, id DESC")
     fun observeEntriesForDate(dateKey: String): Flow<List<BaonEntryEntity>>
 
+    @Query("SELECT * FROM baon_entries WHERE dateKey <= :dateKey ORDER BY timestampMillis DESC, id DESC")
+    fun observeEntriesUpToDate(dateKey: String): Flow<List<BaonEntryEntity>>
+
     @Query("SELECT * FROM baon_entries ORDER BY timestampMillis DESC, id DESC")
     fun observeAllEntries(): Flow<List<BaonEntryEntity>>
 

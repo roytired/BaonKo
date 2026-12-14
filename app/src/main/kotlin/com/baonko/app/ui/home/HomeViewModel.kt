@@ -10,8 +10,12 @@ import com.baonko.app.data.DataStoreSettingsRepository
 import com.baonko.app.data.RoomBaonRepository
 import com.baonko.app.data.todayDateKey
 import com.baonko.app.model.BaonEntry
+import com.baonko.app.model.MAX_NOTE_LENGTH
 import com.baonko.app.model.UserSettings
 import com.baonko.app.model.calculateBalance
+import com.baonko.app.model.isValidEntryAmount
+import com.baonko.app.model.normalizeAmount
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -49,18 +54,19 @@ class HomeViewModel(
 
     private val currentDateKey = MutableStateFlow(todayDateKeyProvider())
 
-    private val todayEntriesFlow = currentDateKey.flatMapLatest { dateKey ->
-        repository.observeEntriesForDate(dateKey)
+    private val entriesUpToTodayFlow = currentDateKey.flatMapLatest { dateKey ->
+        repository.observeEntriesUpToDate(dateKey).map { entries -> dateKey to entries }
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
-        todayEntriesFlow,
-        repository.observeAllEntries(),
+        entriesUpToTodayFlow,
         settingsFlow
-    ) { todayEntries, allEntries, settings ->
+    ) { (dateKey, entriesUpToToday), settings ->
+        val todayEntries = entriesUpToToday.filter { it.dateKey == dateKey }
+        val priorEntries = entriesUpToToday.filter { it.dateKey < dateKey }
         val todayNet = calculateBalance(todayEntries)
-        val allNet = calculateBalance(allEntries)
-        val priorNet = allNet - todayNet
+        val priorNet = calculateBalance(priorEntries)
+        val totalNet = calculateBalance(entriesUpToToday)
         val carryOver = settings.carryOverLeftover
 
         HomeUiState(
@@ -68,7 +74,7 @@ class HomeViewModel(
             currencyLabel = settings.displayCurrency,
             currencySymbol = settings.currencySymbol,
             todayEntries = todayEntries,
-            dailyBalance = if (carryOver) allNet else todayNet,
+            dailyBalance = if (carryOver) totalNet else todayNet,
             carriedOverAmount = if (carryOver) priorNet else 0.0,
             carryOverLeftover = carryOver
         )
@@ -83,21 +89,56 @@ class HomeViewModel(
     }
 
     fun addEntry(amount: Double, note: String, isAddition: Boolean) {
+        if (!isValidEntryAmount(amount)) return
+        val normalizedAmount = normalizeAmount(amount)
+        val defaultNote = if (isAddition) "Baon Added" else "Purchase"
+        val sanitizedNote = note
+            .replace('\r', ' ')
+            .replace('\n', ' ')
+            .trim()
+            .take(MAX_NOTE_LENGTH)
+            .ifEmpty { defaultNote }
+
         val dateKey = todayDateKeyProvider()
         currentDateKey.value = dateKey
         viewModelScope.launch {
-            repository.addEntry(
-                amount = amount,
-                note = note,
-                isAddition = isAddition,
-                dateKey = dateKey
-            )
+            try {
+                repository.addEntry(
+                    amount = normalizedAmount,
+                    note = sanitizedNote,
+                    isAddition = isAddition,
+                    dateKey = dateKey
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep UI stable if storage write fails
+            }
         }
     }
 
     fun deleteEntry(entryId: Long) {
         viewModelScope.launch {
-            repository.deleteEntry(entryId)
+            try {
+                repository.deleteEntry(entryId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep UI stable if storage delete fails
+            }
+        }
+    }
+
+    fun restoreEntry(entry: BaonEntry) {
+        if (!isValidEntryAmount(entry.amount)) return
+        viewModelScope.launch {
+            try {
+                repository.restoreEntry(entry.copy(amount = normalizeAmount(entry.amount)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep UI stable if storage restore fails
+            }
         }
     }
 

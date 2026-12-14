@@ -12,7 +12,7 @@
 - Offline-first persistence:
   - Room DB (`baonko.db`) for baon & purchase history (`Amount + Note`)
   - Preferences DataStore (`baonko_settings`) for user settings (name, currency, theme, reminder time, Reset daily vs. Carry over toggle)
-  - WorkManager (`DailyBaonReminderWorker`) for once-per-24h local-timezone reminders
+  - WorkManager (`DailyBaonReminderWorker`) using self-rescheduling `OneTimeWorkRequest`s (`ExistingWorkPolicy.REPLACE`) tracked by timezone/offset signature so time edits and DST/timezone shifts apply reliably
 
 ## Architecture Conventions
 - Keep the project simple, readable, and single-module (`:app`).
@@ -27,9 +27,14 @@
 - **UI & Preview Invariants:**
   - Split screens into a stateful wrapper (`HomeScreen`, `SettingsScreen`) and a pure stateless `*Content` composable so `@Preview` functions never touch Room or DataStore.
   - Keep explicit `surfaceContainerLow` colors in both Light and Dark schemes so cards remain legible in Dark Mode, and keep `CoinsGraphic` driven dynamically by the live balance and `currencySymbolFor(currency)`.
+- **Core Safety & Data Invariants:**
+  - **Monetary Math:** Keep balance calculations and formatting normalized to integer cents (`Long` / `normalizeAmount`), validate entry amounts in `0.01..999_999_999.99` (max 2 decimals), and pass explicit `Locale` in unit tests.
+  - **Single-Query Rollover:** Derive today's entries and carried-over balance atomically from one Room query (`observeEntriesUpToDate(dateKey)` with `dateKey <= :dateKey`) and refresh `todayDateKey` on `ON_RESUME`.
+  - **Navigation & Compose State:** Always guard `backStack.size > 1` before popping `NavDisplay`, keep `rememberViewModelStoreNavEntryDecorator()` wired, use `rememberSaveable` for dialog/form states, and keep `Modifier` as the first optional parameter on reusable composables.
+  - **Workflow Guardrails:** Stay on the user's current Git branch and keep dependency versions pinned in `gradle/libs.versions.toml` unless explicitly asked to change them.
 
 ## How to Check Your Work
-- Run `.\gradlew.bat assembleDebug testDebugUnitTest` after edits to verify compilation and unit tests (`gradlew.bat` automatically falls back to Android Studio's JBR if `JAVA_HOME` is unset).
+- Run `.\gradlew.bat lint testDebugUnitTest assembleDebug` after edits to verify 0 lint errors, passing unit tests, and debug APK compilation (`gradlew.bat` automatically falls back to Android Studio's JBR if `JAVA_HOME` is unset).
 - Visually inspect UI updates with **Android Compose Preview** or an emulator via **Android Device Hub**.
 
 ## How to Help Me

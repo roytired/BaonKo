@@ -52,12 +52,74 @@ class HomeViewModelTest {
         assertEquals(480.0, viewModel.uiState.value.dailyBalance, 0.001)
         assertEquals(2, viewModel.uiState.value.todayEntries.size)
 
-        val sodaId = viewModel.uiState.value.todayEntries.first { it.note == "Soda" }.id
-        viewModel.deleteEntry(sodaId)
+        val sodaEntry = viewModel.uiState.value.todayEntries.first { it.note == "Soda" }
+        viewModel.deleteEntry(sodaEntry.id)
         advanceUntilIdle()
 
         assertEquals(500.0, viewModel.uiState.value.dailyBalance, 0.001)
         assertEquals(1, viewModel.uiState.value.todayEntries.size)
+
+        viewModel.restoreEntry(sodaEntry)
+        advanceUntilIdle()
+
+        assertEquals(480.0, viewModel.uiState.value.dailyBalance, 0.001)
+        assertEquals(2, viewModel.uiState.value.todayEntries.size)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun refreshTodayDate_rollsOverToNewDayAndExcludesFutureEntries() = runTest {
+        val repository = FakeBaonRepository()
+        repository.addEntry(amount = 300.0, note = "Day 1", isAddition = true, dateKey = "2026-12-14")
+        repository.addEntry(amount = 999.0, note = "Future", isAddition = true, dateKey = "2026-12-16")
+
+        var currentDate = "2026-12-14"
+        val settingsFlow = MutableStateFlow(UserSettings(carryOverLeftover = true))
+        val viewModel = HomeViewModel(
+            repository = repository,
+            settingsFlow = settingsFlow,
+            todayDateKeyProvider = { currentDate }
+        )
+
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        assertEquals(300.0, viewModel.uiState.value.dailyBalance, 0.001)
+        assertEquals(0.0, viewModel.uiState.value.carriedOverAmount, 0.001)
+
+        // Advance past midnight
+        currentDate = "2026-12-15"
+        viewModel.refreshTodayDate()
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.uiState.value.todayEntries.size)
+        assertEquals(300.0, viewModel.uiState.value.carriedOverAmount, 0.001)
+        assertEquals(300.0, viewModel.uiState.value.dailyBalance, 0.001)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun addEntry_rejectsInvalidAmounts() = runTest {
+        val repository = FakeBaonRepository()
+        val viewModel = HomeViewModel(
+            repository = repository,
+            todayDateKeyProvider = { "2026-12-14" }
+        )
+
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        viewModel.addEntry(amount = 0.0, note = "Zero", isAddition = true)
+        viewModel.addEntry(amount = -10.0, note = "Negative", isAddition = true)
+        viewModel.addEntry(amount = Double.POSITIVE_INFINITY, note = "Inf", isAddition = true)
+        viewModel.addEntry(amount = Double.NaN, note = "NaN", isAddition = true)
+        viewModel.addEntry(amount = 1_000_000_000.0, note = "Huge", isAddition = true)
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.uiState.value.todayEntries.size)
+        assertEquals(0.0, viewModel.uiState.value.dailyBalance, 0.0)
 
         collectJob.cancel()
     }
@@ -136,6 +198,10 @@ private class FakeBaonRepository : BaonRepository {
         return items.map { list -> list.filter { it.dateKey == dateKey }.map { it.entry } }
     }
 
+    override fun observeEntriesUpToDate(dateKey: String): Flow<List<BaonEntry>> {
+        return items.map { list -> list.filter { it.dateKey <= dateKey }.map { it.entry } }
+    }
+
     override fun observeAllEntries(): Flow<List<BaonEntry>> {
         return items.map { list -> list.map { it.entry } }
     }
@@ -152,9 +218,16 @@ private class FakeBaonRepository : BaonRepository {
             amount = amount,
             note = note,
             isAddition = isAddition,
-            timeLabel = "10:00 AM"
+            timeLabel = "10:00 AM",
+            dateKey = dateKey,
+            timestampMillis = timestampMillis
         )
         items.value = listOf(StoredEntry(newEntry, dateKey)) + items.value
+    }
+
+    override suspend fun restoreEntry(entry: BaonEntry) {
+        val restoredDateKey = entry.dateKey.ifBlank { "2026-12-14" }
+        items.value = listOf(StoredEntry(entry.copy(dateKey = restoredDateKey), restoredDateKey)) + items.value
     }
 
     override suspend fun deleteEntry(entryId: Long) {

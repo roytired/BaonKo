@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -38,9 +39,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -50,10 +56,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
@@ -61,11 +71,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.baonko.app.model.AppThemeMode
+import com.baonko.app.model.MAX_CURRENCY_LENGTH
+import com.baonko.app.model.MAX_USER_NAME_LENGTH
 import com.baonko.app.model.UserSettings
 import com.baonko.app.notifications.BaonNotificationHelper
 import com.baonko.app.notifications.ReminderScheduler
 import com.baonko.app.ui.theme.BaonKoTheme
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 private val currencyPresets = listOf("Pesos", "USD", "EUR", "Yen")
 
@@ -79,12 +92,42 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    val showNotificationsDisabledSnackbar: () -> Unit = {
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = "Notifications are off",
+                actionLabel = "Settings",
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                BaonNotificationHelper.openNotificationSettings(context)
+            }
+        }
+    }
+
+    val sendTestAndNotify: () -> Unit = {
+        ReminderScheduler.triggerTestReminderNow(context)
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = "Test notification sent",
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            ReminderScheduler.triggerTestReminderNow(context)
+        if (granted && BaonNotificationHelper.canPostNotifications(context)) {
+            sendTestAndNotify()
+        } else {
+            showNotificationsDisabledSnackbar()
         }
     }
 
@@ -96,14 +139,21 @@ fun SettingsScreen(
         onThemeModeChange = viewModel::updateThemeMode,
         onReminderTimeChange = viewModel::updateReminderTime,
         onCarryOverChange = viewModel::updateCarryOverLeftover,
+        modifier = modifier,
+        isSettingsLoaded = isSettingsLoaded,
+        snackbarHostState = snackbarHostState,
         onSendTestNotificationClick = {
-            if (BaonNotificationHelper.hasNotificationPermission(context)) {
-                ReminderScheduler.triggerTestReminderNow(context)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (BaonNotificationHelper.canPostNotifications(context)) {
+                sendTestAndNotify()
+            } else if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !BaonNotificationHelper.hasNotificationPermission(context)
+            ) {
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                showNotificationsDisabledSnackbar()
             }
-        },
-        modifier = modifier
+        }
     )
 }
 
@@ -117,27 +167,28 @@ fun SettingsScreenContent(
     onThemeModeChange: (AppThemeMode) -> Unit,
     onReminderTimeChange: (hour: Int, minute: Int) -> Unit,
     onCarryOverChange: (Boolean) -> Unit,
-    onSendTestNotificationClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSettingsLoaded: Boolean = true,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onSendTestNotificationClick: () -> Unit = {}
 ) {
-    // Local text states prevent cursor jumps while DataStore writes asynchronously
-    var nameInput by remember { mutableStateOf(settings.userName) }
-    var currencyInput by remember { mutableStateOf(settings.currency) }
-    var showTimePickerDialog by remember { mutableStateOf(false) }
+    // Sync local text fields once from DataStore so async writes never overwrite active typing
+    var nameInput by rememberSaveable { mutableStateOf(settings.userName) }
+    var currencyInput by rememberSaveable { mutableStateOf(settings.currency) }
+    var hasSyncedFromStore by rememberSaveable { mutableStateOf(false) }
+    var showTimePickerDialog by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(settings.userName) {
-        if (nameInput != settings.userName) {
+    LaunchedEffect(isSettingsLoaded) {
+        if (isSettingsLoaded && !hasSyncedFromStore) {
             nameInput = settings.userName
-        }
-    }
-    LaunchedEffect(settings.currency) {
-        if (currencyInput != settings.currency) {
             currencyInput = settings.currency
+            hasSyncedFromStore = true
         }
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -166,6 +217,7 @@ fun SettingsScreenContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -175,8 +227,12 @@ fun SettingsScreenContent(
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { updated ->
-                        nameInput = updated
-                        onUserNameChange(updated)
+                        val sanitized = updated
+                            .replace('\r', ' ')
+                            .replace('\n', ' ')
+                            .take(MAX_USER_NAME_LENGTH)
+                        nameInput = sanitized
+                        onUserNameChange(sanitized)
                     },
                     label = { Text("Your Name") },
                     placeholder = { Text("e.g. Juan") },
@@ -190,8 +246,12 @@ fun SettingsScreenContent(
                 OutlinedTextField(
                     value = currencyInput,
                     onValueChange = { updated ->
-                        currencyInput = updated
-                        onCurrencyChange(updated)
+                        val sanitized = updated
+                            .replace('\r', ' ')
+                            .replace('\n', ' ')
+                            .take(MAX_CURRENCY_LENGTH)
+                        currencyInput = sanitized
+                        onCurrencyChange(sanitized)
                     },
                     label = { Text("Currency Label") },
                     placeholder = { Text("e.g. Pesos, USD") },
@@ -369,12 +429,27 @@ private fun ReminderTimePickerDialog(
         initialMinute = initialMinute,
         is24Hour = false
     )
+    val containerHeightDp = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.height.toDp()
+    }
+    val useCompactInput = containerHeightDp < 500.dp
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Choose Reminder Time") },
         text = {
-            TimePicker(state = timePickerState)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (useCompactInput) {
+                    TimeInput(state = timePickerState)
+                } else {
+                    TimePicker(state = timePickerState)
+                }
+            }
         },
         confirmButton = {
             Button(

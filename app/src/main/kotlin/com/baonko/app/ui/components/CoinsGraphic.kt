@@ -26,16 +26,19 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.baonko.app.model.normalizeAmount
 import com.baonko.app.ui.theme.BaonKoTheme
 import com.baonko.app.ui.theme.CoinEmblemBrown
 import com.baonko.app.ui.theme.CoinGold
 import com.baonko.app.ui.theme.CoinGoldDark
 import com.baonko.app.ui.theme.CoinGoldLight
+import kotlin.math.roundToInt
 
 /**
  * Maps the current daily baon balance to a visual coin tier (0 to 5):
@@ -46,13 +49,17 @@ import com.baonko.app.ui.theme.CoinGoldLight
  * - 4: 450..749   (tall stack of 4 + front coin + sparkle)
  * - 5: >= 750     (full 5-coin stack + side mini-stack + front coin + sparkles)
  */
-fun coinStackLevel(balance: Double): Int = when {
-    balance <= 0.0 -> 0
-    balance < 100.0 -> 1
-    balance < 250.0 -> 2
-    balance < 450.0 -> 3
-    balance < 750.0 -> 4
-    else -> 5
+fun coinStackLevel(balance: Double): Int {
+    if (!balance.isFinite()) return 0
+    val normalized = normalizeAmount(balance)
+    return when {
+        normalized <= 0.0 -> 0
+        normalized < 100.0 -> 1
+        normalized < 250.0 -> 2
+        normalized < 450.0 -> 3
+        normalized < 750.0 -> 4
+        else -> 5
+    }
 }
 
 /**
@@ -62,9 +69,9 @@ fun coinStackLevel(balance: Double): Int = when {
 @Composable
 fun CoinsGraphic(
     balance: Double,
+    modifier: Modifier = Modifier,
     currencySymbol: String = "₱",
-    size: Dp = 104.dp,
-    modifier: Modifier = Modifier
+    size: Dp = 104.dp
 ) {
     val level = coinStackLevel(balance)
 
@@ -233,15 +240,19 @@ fun CoinsGraphic(
         }
 
         // Currency symbol centered on the front coin (or dimmed inside empty slot)
+        val emblemFontSize = with(LocalDensity.current) { (size * 0.25f).toSp() }
         Text(
             text = currencySymbol,
             color = if (level == 0) emptyOutlineColor else CoinEmblemBrown,
-            fontSize = (size.value * 0.25f).sp,
+            fontSize = emblemFontSize,
             fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.offset(
-                x = size * emblemOffsetXFraction,
-                y = size * emblemOffsetYFraction
-            )
+            maxLines = 1,
+            modifier = Modifier.offset {
+                IntOffset(
+                    x = (size.toPx() * emblemOffsetXFraction).roundToInt(),
+                    y = (size.toPx() * emblemOffsetYFraction).roundToInt()
+                )
+            }
         )
     }
 }

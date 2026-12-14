@@ -23,6 +23,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.offset
@@ -278,16 +280,24 @@ private fun FannedBillsCluster(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CoinsClusterRow(
     coins: List<PhpDenomination>,
     overflowCount: Int,
     coinsOnly: Boolean
 ) {
-    val scale = if (coinsOnly) 1.3f else 1f
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(if (coinsOnly) 6.dp else 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val totalItems = coins.size + if (overflowCount > 0) 1 else 0
+    val scale = when {
+        coinsOnly && totalItems >= 5 -> 1.1f
+        coinsOnly -> 1.3f
+        else -> 1f
+    }
+    val spacing = if (coinsOnly && totalItems < 5) 6.dp else 4.dp
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
         coins.forEach { coin ->
             val coinSize = coinSizeDp(coin) * scale

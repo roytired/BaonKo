@@ -76,4 +76,48 @@ class ReminderSchedulerTest {
         )
         assertEquals(TimeUnit.HOURS.toMillis(25), fallDelay)
     }
+
+    @Test
+    fun calculateInitialDelayMillis_handlesDstSpringForwardGapWithoutNextDayDrift() {
+        // On 2026-03-08 in America/New_York, 02:30 jumps to 03:30-04:00.
+        // Next day's reminder must still return to 02:30-04:00 (23h later), not drift to 03:30.
+        val afterSpringGap = ZonedDateTime.of(2026, 3, 8, 3, 30, 0, 0, newYorkZone)
+        val delayMillis = ReminderScheduler.calculateInitialDelayMillis(
+            targetHour = 2,
+            targetMinute = 30,
+            now = afterSpringGap,
+            minimumDelayMillis = TimeUnit.MINUTES.toMillis(1)
+        )
+        assertEquals(TimeUnit.HOURS.toMillis(23), delayMillis)
+    }
+
+    @Test
+    fun calculateInitialDelayMillis_handlesDstFallBackOverlapWithoutDoubleFire() {
+        // Before overlap: schedules first 01:30-04:00 (1 hour later)
+        val beforeOverlap = ZonedDateTime.of(2026, 11, 1, 0, 30, 0, 0, newYorkZone)
+        val sameDayDelay = ReminderScheduler.calculateInitialDelayMillis(
+            targetHour = 1,
+            targetMinute = 30,
+            now = beforeOverlap
+        )
+        assertEquals(TimeUnit.HOURS.toMillis(1), sameDayDelay)
+
+        // At first 01:30-04:00: schedules next day's 01:30-05:00 (25 hours later)
+        val atFirstOverlap = ZonedDateTime.of(2026, 11, 1, 1, 30, 0, 0, newYorkZone)
+        val nextDayDelay = ReminderScheduler.calculateInitialDelayMillis(
+            targetHour = 1,
+            targetMinute = 30,
+            now = atFirstOverlap,
+            minimumDelayMillis = TimeUnit.MINUTES.toMillis(1)
+        )
+        assertEquals(TimeUnit.HOURS.toMillis(25), nextDayDelay)
+    }
+
+    @Test
+    fun currentZoneSignature_includesZoneIdAndChangesAcrossDst() {
+        val winter = ZonedDateTime.of(2026, 1, 15, 7, 0, 0, 0, newYorkZone)
+        val summer = ZonedDateTime.of(2026, 6, 15, 7, 0, 0, 0, newYorkZone)
+        assertEquals("America/New_York|-05:00", ReminderScheduler.currentZoneSignature(winter))
+        assertEquals("America/New_York|-04:00", ReminderScheduler.currentZoneSignature(summer))
+    }
 }

@@ -16,6 +16,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -26,18 +29,93 @@ import com.baonko.app.notifications.BaonNotificationHelper
 import com.baonko.app.notifications.ReminderScheduler
 import com.baonko.app.ui.theme.BaonKoTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private lateinit var settingsRepository: DataStoreSettingsRepository
+    private var timezoneSyncJob: Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val settingsRepository = DataStoreSettingsRepository.getInstance(applicationContext)
+        settingsRepository = DataStoreSettingsRepository.getInstance(applicationContext)
 
-        // Ensure the notification channel exists and daily reminder matches the current timezone/DST
+        // Ensure the notification channel exists on startup
         BaonNotificationHelper.ensureChannelExists(applicationContext)
-        lifecycleScope.launch {
+
+        enableEdgeToEdge()
+        setContent {
+            // Prompt once on startup for notification permission (Android 13+ / API 33+)
+            val permissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { /* Permission granted or denied; WorkManager checks safely before posting */ }
+
+            val settingsState by settingsRepository.settingsFlow.collectAsStateWithLifecycle(
+                initialValue = settingsRepository.lastKnownSettings
+            )
+
+            val loadedSettings = settingsState
+            if (loadedSettings != null) {
+                val useDarkTheme = when (loadedSettings.themeMode) {
+                    AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    AppThemeMode.LIGHT -> false
+                    AppThemeMode.DARK -> true
+                }
+
+                LaunchedEffect(useDarkTheme) {
+                    enableEdgeToEdge(
+                        statusBarStyle = if (useDarkTheme) {
+                            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                        },
+                        navigationBarStyle = if (useDarkTheme) {
+                            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                        }
+                    )
+                }
+
+                var hasTriggeredPermissionPrompt by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    if (
+                        !hasTriggeredPermissionPrompt &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !loadedSettings.hasRequestedNotificationPermission &&
+                        !BaonNotificationHelper.hasNotificationPermission(this@MainActivity)
+                    ) {
+                        hasTriggeredPermissionPrompt = true
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        lifecycleScope.launch {
+                            settingsRepository.markNotificationPermissionRequested()
+                        }
+                    }
+                }
+
+                BaonKoTheme(darkTheme = useDarkTheme) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        MainNavigation()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncDailyReminderForCurrentTimezone()
+    }
+
+    private fun syncDailyReminderForCurrentTimezone() {
+        if (timezoneSyncJob?.isActive == true) return
+        timezoneSyncJob = lifecycleScope.launch {
             try {
                 val savedSettings = settingsRepository.settingsFlow.first()
                 val currentZoneSignature = ReminderScheduler.currentZoneSignature()
@@ -60,65 +138,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Avoid crashing startup if settings or WorkManager encounter transient errors
-            }
-        }
-
-        enableEdgeToEdge()
-        setContent {
-            // Prompt once on startup for notification permission (Android 13+ / API 33+)
-            val permissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestPermission()
-            ) { /* Permission granted or denied; WorkManager checks safely before posting */ }
-
-            val settingsState by settingsRepository.settingsFlow.collectAsStateWithLifecycle(
-                initialValue = null
-            )
-
-            val useDarkTheme = when (settingsState?.themeMode ?: AppThemeMode.SYSTEM) {
-                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-                AppThemeMode.LIGHT -> false
-                AppThemeMode.DARK -> true
-            }
-
-            LaunchedEffect(useDarkTheme) {
-                enableEdgeToEdge(
-                    statusBarStyle = if (useDarkTheme) {
-                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (useDarkTheme) {
-                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                    }
-                )
-            }
-
-            val loadedSettings = settingsState
-            if (loadedSettings != null) {
-                LaunchedEffect(loadedSettings.hasRequestedNotificationPermission) {
-                    if (
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        !loadedSettings.hasRequestedNotificationPermission &&
-                        !BaonNotificationHelper.hasNotificationPermission(this@MainActivity)
-                    ) {
-                        settingsRepository.markNotificationPermissionRequested()
-                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-            }
-
-            BaonKoTheme(darkTheme = useDarkTheme) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    if (loadedSettings != null) {
-                        MainNavigation()
-                    }
-                }
+                // Avoid crashing if settings or WorkManager encounter transient errors
             }
         }
     }

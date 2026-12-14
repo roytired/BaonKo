@@ -46,6 +46,20 @@ data class UserSettings(
 }
 
 /**
+ * Truncates [input] to at most [maxLength] UTF-16 code units without splitting a surrogate pair.
+ */
+fun takeSafeChars(input: String, maxLength: Int): String {
+    if (maxLength <= 0 || input.isEmpty()) return ""
+    if (input.length <= maxLength) return input
+    val safeEnd = if (Character.isHighSurrogate(input[maxLength - 1])) {
+        maxLength - 1
+    } else {
+        maxLength
+    }
+    return input.substring(0, safeEnd)
+}
+
+/**
  * Maps common currency labels to a short symbol for the balance graphic emblem.
  */
 fun currencySymbolFor(currency: String): String {
@@ -61,14 +75,58 @@ fun currencySymbolFor(currency: String): String {
         normalized in setOf("krw", "won", "₩") -> "₩"
         else -> {
             val firstCodePoint = trimmed.codePointAt(0)
-            val charCount = Character.charCount(firstCodePoint)
-            val firstGrapheme = trimmed.substring(0, charCount)
+            val firstGrapheme = firstGraphemeCluster(trimmed)
             if (Character.isLetter(firstCodePoint)) {
                 firstGrapheme.uppercase(Locale.ROOT)
             } else {
                 firstGrapheme
             }
         }
+    }
+}
+
+private fun firstGraphemeCluster(text: String): String {
+    if (text.isEmpty()) return ""
+    val firstCodePoint = text.codePointAt(0)
+    var endIndex = Character.charCount(firstCodePoint)
+
+    // Join paired Regional Indicator flags (e.g., 🇵🇭)
+    if (firstCodePoint in 0x1F1E6..0x1F1FF && endIndex < text.length) {
+        val nextCodePoint = text.codePointAt(endIndex)
+        if (nextCodePoint in 0x1F1E6..0x1F1FF) {
+            endIndex += Character.charCount(nextCodePoint)
+        }
+    }
+
+    while (endIndex < text.length) {
+        val nextCodePoint = text.codePointAt(endIndex)
+        if (nextCodePoint == 0x200D) {
+            val afterZwj = endIndex + Character.charCount(nextCodePoint)
+            if (afterZwj < text.length) {
+                val joinedCodePoint = text.codePointAt(afterZwj)
+                endIndex = afterZwj + Character.charCount(joinedCodePoint)
+                continue
+            } else {
+                break
+            }
+        } else if (isGraphemeExtendCodePoint(nextCodePoint)) {
+            endIndex += Character.charCount(nextCodePoint)
+        } else {
+            break
+        }
+    }
+
+    return text.substring(0, endIndex)
+}
+
+private fun isGraphemeExtendCodePoint(codePoint: Int): Boolean {
+    if (codePoint == 0xFE0E || codePoint == 0xFE0F || codePoint == 0x20E3) return true
+    if (codePoint in 0x1F3FB..0x1F3FF) return true
+    return when (Character.getType(codePoint).toByte()) {
+        Character.NON_SPACING_MARK,
+        Character.ENCLOSING_MARK,
+        Character.COMBINING_SPACING_MARK -> true
+        else -> false
     }
 }
 

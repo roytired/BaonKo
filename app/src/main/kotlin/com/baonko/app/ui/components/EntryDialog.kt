@@ -21,10 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.baonko.app.model.MAX_NOTE_LENGTH
 import com.baonko.app.model.parseEntryAmount
 import com.baonko.app.model.sanitizeAmountInput
+import com.baonko.app.model.takeSafeChars
 
 /**
  * Reusable dialog for adding baon (isAddition = true)
@@ -72,7 +74,13 @@ fun EntryDialog(
                             showAmountError = false
                         }
                     },
-                    label = { Text("Amount ($currencyLabel)") },
+                    label = {
+                        Text(
+                            text = "Amount ($currencyLabel)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     placeholder = { Text("e.g. 20") },
                     singleLine = true,
                     isError = showAmountError,
@@ -88,10 +96,12 @@ fun EntryDialog(
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { updated ->
-                        noteText = updated
-                            .replace('\r', ' ')
-                            .replace('\n', ' ')
-                            .take(MAX_NOTE_LENGTH)
+                        noteText = takeSafeChars(
+                            updated
+                                .replace('\r', ' ')
+                                .replace('\n', ' '),
+                            MAX_NOTE_LENGTH
+                        )
                     },
                     label = { Text("Note") },
                     placeholder = { Text(notePlaceholder) },

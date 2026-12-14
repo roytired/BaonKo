@@ -2,6 +2,7 @@ package com.baonko.app.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -15,10 +16,12 @@ import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 
 // Top-level singleton DataStore delegate for user settings
 private val Context.baonSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "baonko_settings"
+    name = "baonko_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
 /**
@@ -30,6 +33,7 @@ interface SettingsRepository {
     suspend fun updateCurrency(currency: String)
     suspend fun updateThemeMode(themeMode: AppThemeMode)
     suspend fun updateReminderTime(hour: Int, minute: Int)
+    suspend fun updateReminderTimeAndZone(hour: Int, minute: Int, zoneSignature: String)
     suspend fun updateCarryOverLeftover(carryOver: Boolean)
     suspend fun markNotificationPermissionRequested()
     suspend fun updateLastReminderZoneSignature(signature: String)
@@ -43,6 +47,10 @@ class DataStoreSettingsRepository(
 ) : SettingsRepository {
 
     private val dataStore = context.applicationContext.baonSettingsDataStore
+
+    @Volatile
+    var lastKnownSettings: UserSettings? = null
+        private set
 
     override val settingsFlow: Flow<UserSettings> = dataStore.data
         .catch { exception ->
@@ -63,6 +71,9 @@ class DataStoreSettingsRepository(
                 hasRequestedNotificationPermission = prefs[KEY_HAS_REQUESTED_NOTIF_PERMISSION] ?: false,
                 lastReminderZoneSignature = prefs[KEY_LAST_REMINDER_ZONE_SIGNATURE] ?: ""
             )
+        }
+        .onEach { loaded ->
+            lastKnownSettings = loaded
         }
 
     override suspend fun updateUserName(name: String) {
@@ -87,6 +98,14 @@ class DataStoreSettingsRepository(
         safeEdit { prefs ->
             prefs[KEY_REMINDER_HOUR] = hour.coerceIn(0, 23)
             prefs[KEY_REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    override suspend fun updateReminderTimeAndZone(hour: Int, minute: Int, zoneSignature: String) {
+        safeEdit { prefs ->
+            prefs[KEY_REMINDER_HOUR] = hour.coerceIn(0, 23)
+            prefs[KEY_REMINDER_MINUTE] = minute.coerceIn(0, 59)
+            prefs[KEY_LAST_REMINDER_ZONE_SIGNATURE] = zoneSignature
         }
     }
 

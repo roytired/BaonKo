@@ -3,9 +3,11 @@ package com.baonko.app.ui.settings
 import android.Manifest
 import android.content.res.Configuration
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -52,8 +54,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,18 +68,23 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.baonko.app.model.AppThemeMode
 import com.baonko.app.model.MAX_CURRENCY_LENGTH
 import com.baonko.app.model.MAX_USER_NAME_LENGTH
 import com.baonko.app.model.UserSettings
+import com.baonko.app.model.takeSafeChars
 import com.baonko.app.notifications.BaonNotificationHelper
 import com.baonko.app.notifications.ReminderScheduler
 import com.baonko.app.ui.theme.BaonKoTheme
 import java.time.ZoneId
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val currencyPresets = listOf("Pesos", "USD", "EUR", "Yen")
@@ -91,14 +98,21 @@ fun SettingsScreen(
     )
 ) {
     val context = LocalContext.current
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsStateWithLifecycle()
+    val settingsState by viewModel.settings.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    var activeSnackbarJob by remember { mutableStateOf<Job?>(null) }
+    var lastTestTriggerMs by remember { mutableLongStateOf(0L) }
+    var currentZoneId by remember { mutableStateOf(ZoneId.systemDefault().id) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        currentZoneId = ZoneId.systemDefault().id
+    }
 
     val showNotificationsDisabledSnackbar: () -> Unit = {
-        coroutineScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
+        activeSnackbarJob?.cancel()
+        snackbarHostState.currentSnackbarData?.dismiss()
+        activeSnackbarJob = coroutineScope.launch {
             val result = snackbarHostState.showSnackbar(
                 message = "Notifications are off",
                 actionLabel = "Settings",
@@ -111,13 +125,18 @@ fun SettingsScreen(
     }
 
     val sendTestAndNotify: () -> Unit = {
-        ReminderScheduler.triggerTestReminderNow(context)
-        coroutineScope.launch {
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastTestTriggerMs >= 1_000L) {
+            lastTestTriggerMs = nowMs
+            ReminderScheduler.triggerTestReminderNow(context)
+            activeSnackbarJob?.cancel()
             snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
-                message = "Test notification sent",
-                duration = SnackbarDuration.Short
-            )
+            activeSnackbarJob = coroutineScope.launch {
+                snackbarHostState.showSnackbar(
+                    message = "Test notification sent",
+                    duration = SnackbarDuration.Short
+                )
+            }
         }
     }
 
@@ -131,8 +150,26 @@ fun SettingsScreen(
         }
     }
 
+    val loadedSettings = settingsState
+    if (loadedSettings == null) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                SettingsTopAppBar(onBackClick = onBackClick)
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        }
+        return
+    }
+
     SettingsScreenContent(
-        settings = settings,
+        settings = loadedSettings,
         onBackClick = onBackClick,
         onUserNameChange = viewModel::updateUserName,
         onCurrencyChange = viewModel::updateCurrency,
@@ -140,7 +177,6 @@ fun SettingsScreen(
         onReminderTimeChange = viewModel::updateReminderTime,
         onCarryOverChange = viewModel::updateCarryOverLeftover,
         modifier = modifier,
-        isSettingsLoaded = isSettingsLoaded,
         snackbarHostState = snackbarHostState,
         onSendTestNotificationClick = {
             if (BaonNotificationHelper.canPostNotifications(context)) {
@@ -153,7 +189,8 @@ fun SettingsScreen(
             } else {
                 showNotificationsDisabledSnackbar()
             }
-        }
+        },
+        zoneIdLabel = currentZoneId
     )
 }
 
@@ -168,49 +205,20 @@ fun SettingsScreenContent(
     onReminderTimeChange: (hour: Int, minute: Int) -> Unit,
     onCarryOverChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    isSettingsLoaded: Boolean = true,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    onSendTestNotificationClick: () -> Unit = {}
+    onSendTestNotificationClick: () -> Unit = {},
+    zoneIdLabel: String = ZoneId.systemDefault().id
 ) {
-    // Sync local text fields once from DataStore so async writes never overwrite active typing
+    // Initialize local text fields from loaded DataStore settings so async writes never overwrite active typing
     var nameInput by rememberSaveable { mutableStateOf(settings.userName) }
     var currencyInput by rememberSaveable { mutableStateOf(settings.currency) }
-    var hasSyncedFromStore by rememberSaveable { mutableStateOf(false) }
     var showTimePickerDialog by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(isSettingsLoaded) {
-        if (isSettingsLoaded && !hasSyncedFromStore) {
-            nameInput = settings.userName
-            currencyInput = settings.currency
-            hasSyncedFromStore = true
-        }
-    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Settings",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground
-                )
-            )
+            SettingsTopAppBar(onBackClick = onBackClick)
         }
     ) { innerPadding ->
         Column(
@@ -227,10 +235,12 @@ fun SettingsScreenContent(
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { updated ->
-                        val sanitized = updated
-                            .replace('\r', ' ')
-                            .replace('\n', ' ')
-                            .take(MAX_USER_NAME_LENGTH)
+                        val sanitized = takeSafeChars(
+                            updated
+                                .replace('\r', ' ')
+                                .replace('\n', ' '),
+                            MAX_USER_NAME_LENGTH
+                        )
                         nameInput = sanitized
                         onUserNameChange(sanitized)
                     },
@@ -246,10 +256,12 @@ fun SettingsScreenContent(
                 OutlinedTextField(
                     value = currencyInput,
                     onValueChange = { updated ->
-                        val sanitized = updated
-                            .replace('\r', ' ')
-                            .replace('\n', ' ')
-                            .take(MAX_CURRENCY_LENGTH)
+                        val sanitized = takeSafeChars(
+                            updated
+                                .replace('\r', ' ')
+                                .replace('\n', ' '),
+                            MAX_CURRENCY_LENGTH
+                        )
                         currencyInput = sanitized
                         onCurrencyChange(sanitized)
                     },
@@ -328,7 +340,12 @@ fun SettingsScreenContent(
                             selected = settings.themeMode == mode,
                             onClick = { onThemeModeChange(mode) }
                         ) {
-                            Text(mode.label)
+                            Text(
+                                text = mode.label,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -354,11 +371,12 @@ fun SettingsScreenContent(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Every 24 hours (${ZoneId.systemDefault().id})",
+                            text = "Every 24 hours ($zoneIdLabel)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
                     FilledTonalButton(onClick = { showTimePickerDialog = true }) {
                         Text("Change")
                     }
@@ -429,10 +447,12 @@ private fun ReminderTimePickerDialog(
         initialMinute = initialMinute,
         is24Hour = false
     )
-    val containerHeightDp = with(LocalDensity.current) {
-        LocalWindowInfo.current.containerSize.height.toDp()
-    }
-    val useCompactInput = containerHeightDp < 500.dp
+    val density = LocalDensity.current
+    val containerSize = LocalWindowInfo.current.containerSize
+    val containerHeightDp = with(density) { containerSize.height.toDp() }
+    val containerWidthDp = with(density) { containerSize.width.toDp() }
+    val useCompactInput =
+        containerHeightDp < 500.dp || containerWidthDp < 360.dp || density.fontScale >= 1.4f
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -463,6 +483,34 @@ private fun ReminderTimePickerDialog(
                 Text("Cancel")
             }
         }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsTopAppBar(
+    onBackClick: () -> Unit
+) {
+    TopAppBar(
+        title = {
+            Text(
+                text = "Settings",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        navigationIcon = {
+            IconButton(onClick = onBackClick) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back"
+                )
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background,
+            titleContentColor = MaterialTheme.colorScheme.onBackground,
+            navigationIconContentColor = MaterialTheme.colorScheme.onBackground
+        )
     )
 }
 

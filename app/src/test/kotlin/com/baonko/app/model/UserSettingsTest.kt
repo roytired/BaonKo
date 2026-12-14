@@ -15,6 +15,18 @@ class UserSettingsTest {
         assertEquals("¥", currencySymbolFor("Yen"))
         assertEquals("B", currencySymbolFor("Baht"))
         assertEquals("💰", currencySymbolFor("💰"))
+        assertEquals("🇵🇭", currencySymbolFor("🇵🇭"))
+        assertEquals("❤️", currencySymbolFor("❤️"))
+        assertEquals("👍🏽", currencySymbolFor("👍🏽"))
+        assertEquals("🧑‍🎓", currencySymbolFor("🧑‍🎓"))
+    }
+
+    @Test
+    fun takeSafeChars_neverSplitsSurrogatePairs() {
+        val text = "A".repeat(19) + "💰"
+        assertEquals("A".repeat(19), takeSafeChars(text, 20))
+        assertEquals(text, takeSafeChars(text, 21))
+        assertEquals("", takeSafeChars(text, 0))
     }
 
     @Test

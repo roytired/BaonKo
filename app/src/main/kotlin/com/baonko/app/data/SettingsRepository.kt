@@ -5,12 +5,15 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.baonko.app.model.AppThemeMode
 import com.baonko.app.model.UserSettings
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 // Top-level singleton DataStore delegate for user settings
@@ -28,6 +31,8 @@ interface SettingsRepository {
     suspend fun updateThemeMode(themeMode: AppThemeMode)
     suspend fun updateReminderTime(hour: Int, minute: Int)
     suspend fun updateCarryOverLeftover(carryOver: Boolean)
+    suspend fun markNotificationPermissionRequested()
+    suspend fun updateLastReminderZoneSignature(signature: String)
 }
 
 /**
@@ -39,45 +44,75 @@ class DataStoreSettingsRepository(
 
     private val dataStore = context.applicationContext.baonSettingsDataStore
 
-    override val settingsFlow: Flow<UserSettings> = dataStore.data.map { prefs ->
-        UserSettings(
-            userName = prefs[KEY_USER_NAME] ?: "Juan",
-            currency = prefs[KEY_CURRENCY] ?: "Pesos",
-            themeMode = AppThemeMode.fromStoredName(prefs[KEY_THEME_MODE]),
-            reminderHour = prefs[KEY_REMINDER_HOUR] ?: 7,
-            reminderMinute = prefs[KEY_REMINDER_MINUTE] ?: 0,
-            carryOverLeftover = prefs[KEY_CARRY_OVER_LEFTOVER] ?: false
-        )
-    }
+    override val settingsFlow: Flow<UserSettings> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs ->
+            UserSettings(
+                userName = prefs[KEY_USER_NAME] ?: "Juan",
+                currency = prefs[KEY_CURRENCY] ?: "Pesos",
+                themeMode = AppThemeMode.fromStoredName(prefs[KEY_THEME_MODE]),
+                reminderHour = prefs[KEY_REMINDER_HOUR] ?: 7,
+                reminderMinute = prefs[KEY_REMINDER_MINUTE] ?: 0,
+                carryOverLeftover = prefs[KEY_CARRY_OVER_LEFTOVER] ?: false,
+                hasRequestedNotificationPermission = prefs[KEY_HAS_REQUESTED_NOTIF_PERMISSION] ?: false,
+                lastReminderZoneSignature = prefs[KEY_LAST_REMINDER_ZONE_SIGNATURE] ?: ""
+            )
+        }
 
     override suspend fun updateUserName(name: String) {
-        dataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[KEY_USER_NAME] = name
         }
     }
 
     override suspend fun updateCurrency(currency: String) {
-        dataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[KEY_CURRENCY] = currency
         }
     }
 
     override suspend fun updateThemeMode(themeMode: AppThemeMode) {
-        dataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[KEY_THEME_MODE] = themeMode.name
         }
     }
 
     override suspend fun updateReminderTime(hour: Int, minute: Int) {
-        dataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[KEY_REMINDER_HOUR] = hour.coerceIn(0, 23)
             prefs[KEY_REMINDER_MINUTE] = minute.coerceIn(0, 59)
         }
     }
 
     override suspend fun updateCarryOverLeftover(carryOver: Boolean) {
-        dataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[KEY_CARRY_OVER_LEFTOVER] = carryOver
+        }
+    }
+
+    override suspend fun markNotificationPermissionRequested() {
+        safeEdit { prefs ->
+            prefs[KEY_HAS_REQUESTED_NOTIF_PERMISSION] = true
+        }
+    }
+
+    override suspend fun updateLastReminderZoneSignature(signature: String) {
+        safeEdit { prefs ->
+            prefs[KEY_LAST_REMINDER_ZONE_SIGNATURE] = signature
+        }
+    }
+
+    private suspend fun safeEdit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        try {
+            dataStore.edit(block)
+        } catch (_: IOException) {
+            // Avoid crashing if disk storage is temporarily full or unreadable
         }
     }
 
@@ -88,6 +123,8 @@ class DataStoreSettingsRepository(
         private val KEY_REMINDER_HOUR = intPreferencesKey("reminder_hour")
         private val KEY_REMINDER_MINUTE = intPreferencesKey("reminder_minute")
         private val KEY_CARRY_OVER_LEFTOVER = booleanPreferencesKey("carry_over_leftover")
+        private val KEY_HAS_REQUESTED_NOTIF_PERMISSION = booleanPreferencesKey("has_requested_notif_permission")
+        private val KEY_LAST_REMINDER_ZONE_SIGNATURE = stringPreferencesKey("last_reminder_zone_signature")
 
         @Volatile
         private var INSTANCE: DataStoreSettingsRepository? = null

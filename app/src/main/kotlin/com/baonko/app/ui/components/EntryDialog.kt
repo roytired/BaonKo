@@ -3,7 +3,9 @@ package com.baonko.app.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -14,11 +16,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.baonko.app.model.MAX_NOTE_LENGTH
+import com.baonko.app.model.parseEntryAmount
+import com.baonko.app.model.sanitizeAmountInput
 
 /**
  * Reusable dialog for adding baon (isAddition = true)
@@ -31,9 +37,10 @@ fun EntryDialog(
     onDismiss: () -> Unit,
     onSave: (amount: Double, note: String) -> Unit
 ) {
-    var amountText by remember { mutableStateOf("") }
-    var noteText by remember { mutableStateOf("") }
-    var showAmountError by remember { mutableStateOf(false) }
+    var amountText by rememberSaveable { mutableStateOf("") }
+    var noteText by rememberSaveable { mutableStateOf("") }
+    var showAmountError by rememberSaveable { mutableStateOf(false) }
+    var hasSaved by remember { mutableStateOf(false) }
 
     val title = if (isAddition) "Add Baon" else "Deduct Purchase"
     val notePlaceholder = if (isAddition) {
@@ -52,13 +59,16 @@ fun EntryDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { input ->
-                        // Allow digits and at most one decimal point
-                        if (input.count { it == '.' } <= 1 && input.all { it.isDigit() || it == '.' }) {
-                            amountText = input
+                        val sanitized = sanitizeAmountInput(input)
+                        if (sanitized != null) {
+                            amountText = sanitized
                             showAmountError = false
                         }
                     },
@@ -67,7 +77,7 @@ fun EntryDialog(
                     singleLine = true,
                     isError = showAmountError,
                     supportingText = if (showAmountError) {
-                        { Text("Please enter an amount greater than 0") }
+                        { Text("Enter an amount between 0.01 and 999,999,999.99") }
                     } else {
                         null
                     },
@@ -77,7 +87,12 @@ fun EntryDialog(
 
                 OutlinedTextField(
                     value = noteText,
-                    onValueChange = { noteText = it },
+                    onValueChange = { updated ->
+                        noteText = updated
+                            .replace('\r', ' ')
+                            .replace('\n', ' ')
+                            .take(MAX_NOTE_LENGTH)
+                    },
                     label = { Text("Note") },
                     placeholder = { Text(notePlaceholder) },
                     singleLine = true,
@@ -88,11 +103,14 @@ fun EntryDialog(
         },
         confirmButton = {
             Button(
+                enabled = !hasSaved,
                 onClick = {
-                    val parsedAmount = amountText.toDoubleOrNull()
-                    if (parsedAmount == null || parsedAmount <= 0.0) {
+                    if (hasSaved) return@Button
+                    val parsedAmount = parseEntryAmount(amountText)
+                    if (parsedAmount == null) {
                         showAmountError = true
                     } else {
+                        hasSaved = true
                         val cleanedNote = noteText.trim().ifEmpty { defaultNote }
                         onSave(parsedAmount, cleanedNote)
                     }

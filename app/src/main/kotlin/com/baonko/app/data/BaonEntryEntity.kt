@@ -3,9 +3,10 @@ package com.baonko.app.data
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.baonko.app.model.BaonEntry
-import java.text.SimpleDateFormat
+import java.time.Instant
 import java.time.LocalDate
-import java.util.Date
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -31,12 +32,17 @@ fun todayDateKey(): String = LocalDate.now().toString()
  * Converts a database row into the simple UI model used by HomeScreen.
  */
 fun BaonEntryEntity.toModel(): BaonEntry {
-    val formatter = SimpleDateFormat("h:mm a", Locale.getDefault())
+    val formatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+    val timeLabel = Instant.ofEpochMilli(timestampMillis)
+        .atZone(ZoneId.systemDefault())
+        .format(formatter)
     return BaonEntry(
         id = id,
         amount = amount,
         note = note,
         isAddition = isAddition,
-        timeLabel = formatter.format(Date(timestampMillis))
+        timeLabel = timeLabel,
+        dateKey = dateKey,
+        timestampMillis = timestampMillis
     )
 }

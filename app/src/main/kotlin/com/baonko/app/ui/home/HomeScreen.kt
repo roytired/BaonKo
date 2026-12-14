@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -34,14 +35,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,15 +57,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.baonko.app.model.BaonEntry
 import com.baonko.app.model.calculateBalance
 import com.baonko.app.model.formatBaonAmount
+import com.baonko.app.model.normalizeAmount
 import com.baonko.app.model.sampleBaonEntries
 import com.baonko.app.ui.components.CoinsGraphic
 import com.baonko.app.ui.components.EntryDialog
 import com.baonko.app.ui.theme.BaonKoTheme
+import kotlinx.coroutines.launch
 
 /**
  * Stateful Home Screen backed by Room via HomeViewModel.
@@ -75,23 +84,41 @@ fun HomeScreen(
     )
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var dialogModeIsAddition by remember { mutableStateOf<Boolean?>(null) }
+    var dialogModeIsAddition by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshTodayDate()
+    }
 
     HomeScreenContent(
         userName = uiState.userName,
         currencyLabel = uiState.currencyLabel,
-        currencySymbol = uiState.currencySymbol,
         dailyBalance = uiState.dailyBalance,
-        carriedOverAmount = uiState.carriedOverAmount,
         entries = uiState.todayEntries,
         snackbarHostState = snackbarHostState,
         onSettingsClick = onSettingsClick,
         onAddBaonClick = { dialogModeIsAddition = true },
         onDeductPurchaseClick = { dialogModeIsAddition = false },
-        onDeleteEntry = { entry -> viewModel.deleteEntry(entry.id) },
-        modifier = modifier
+        modifier = modifier,
+        currencySymbol = uiState.currencySymbol,
+        carriedOverAmount = uiState.carriedOverAmount,
+        onDeleteEntry = { entry ->
+            viewModel.deleteEntry(entry.id)
+            coroutineScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = "Entry deleted",
+                    actionLabel = "Undo",
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    viewModel.restoreEntry(entry)
+                }
+            }
+        }
     )
 
     dialogModeIsAddition?.let { isAddition ->
@@ -116,16 +143,16 @@ fun HomeScreen(
 fun HomeScreenContent(
     userName: String,
     currencyLabel: String,
-    currencySymbol: String = "₱",
     dailyBalance: Double,
-    carriedOverAmount: Double = 0.0,
     entries: List<BaonEntry>,
     snackbarHostState: SnackbarHostState,
     onSettingsClick: () -> Unit,
     onAddBaonClick: () -> Unit,
     onDeductPurchaseClick: () -> Unit,
-    onDeleteEntry: (BaonEntry) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currencySymbol: String = "₱",
+    carriedOverAmount: Double = 0.0,
+    onDeleteEntry: (BaonEntry) -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -249,7 +276,9 @@ private fun BaonBalanceCard(
     currencyLabel: String,
     currencySymbol: String
 ) {
-    val balanceColor = if (balance >= 0.0) {
+    val normalizedBalance = normalizeAmount(balance)
+    val normalizedCarryOver = normalizeAmount(carriedOverAmount)
+    val balanceColor = if (normalizedBalance >= 0.0) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.error
@@ -284,25 +313,25 @@ private fun BaonBalanceCard(
             Spacer(modifier = Modifier.height(16.dp))
 
             CoinsGraphic(
-                balance = balance,
+                balance = normalizedBalance,
                 currencySymbol = currencySymbol,
                 size = 104.dp
             )
 
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "${formatBaonAmount(balance)} $currencyLabel",
+                text = "${formatBaonAmount(normalizedBalance)} $currencyLabel",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = balanceColor,
                 textAlign = TextAlign.Center
             )
 
-            if (carriedOverAmount != 0.0) {
-                val sign = if (carriedOverAmount > 0.0) "+" else ""
+            if (normalizedCarryOver != 0.0) {
+                val sign = if (normalizedCarryOver > 0.0) "+" else ""
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Includes $sign${formatBaonAmount(carriedOverAmount)} $currencyLabel carried over",
+                    text = "Includes $sign${formatBaonAmount(normalizedCarryOver)} $currencyLabel carried over",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
                 )
@@ -435,18 +464,20 @@ private fun HistoryEntryRow(
                 text = "$sign${formatBaonAmount(entry.amount)} $currencyLabel",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = amountColor
+                color = amountColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 148.dp)
             )
 
             IconButton(
-                onClick = onDeleteClick,
-                modifier = Modifier.size(36.dp)
+                onClick = onDeleteClick
             ) {
                 Icon(
                     imageVector = Icons.Default.Delete,
                     contentDescription = "Delete ${entry.note}",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

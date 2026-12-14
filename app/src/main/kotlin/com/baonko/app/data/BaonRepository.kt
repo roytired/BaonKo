@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
  */
 interface BaonRepository {
     fun observeEntriesForDate(dateKey: String): Flow<List<BaonEntry>>
+    fun observeEntriesUpToDate(dateKey: String): Flow<List<BaonEntry>>
     fun observeAllEntries(): Flow<List<BaonEntry>>
     suspend fun addEntry(
         amount: Double,
@@ -18,6 +19,7 @@ interface BaonRepository {
         timestampMillis: Long = System.currentTimeMillis(),
         dateKey: String = todayDateKey()
     )
+    suspend fun restoreEntry(entry: BaonEntry)
     suspend fun deleteEntry(entryId: Long)
 }
 
@@ -30,6 +32,12 @@ class RoomBaonRepository(
 
     override fun observeEntriesForDate(dateKey: String): Flow<List<BaonEntry>> {
         return dao.observeEntriesForDate(dateKey).map { entities ->
+            entities.map { it.toModel() }
+        }
+    }
+
+    override fun observeEntriesUpToDate(dateKey: String): Flow<List<BaonEntry>> {
+        return dao.observeEntriesUpToDate(dateKey).map { entities ->
             entities.map { it.toModel() }
         }
     }
@@ -54,6 +62,23 @@ class RoomBaonRepository(
                 isAddition = isAddition,
                 timestampMillis = timestampMillis,
                 dateKey = dateKey
+            )
+        )
+    }
+
+    override suspend fun restoreEntry(entry: BaonEntry) {
+        dao.insert(
+            BaonEntryEntity(
+                id = entry.id,
+                amount = entry.amount,
+                note = entry.note,
+                isAddition = entry.isAddition,
+                timestampMillis = if (entry.timestampMillis > 0L) {
+                    entry.timestampMillis
+                } else {
+                    System.currentTimeMillis()
+                },
+                dateKey = entry.dateKey.ifBlank { todayDateKey() }
             )
         )
     }

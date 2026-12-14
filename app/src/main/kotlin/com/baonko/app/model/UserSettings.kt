@@ -4,6 +4,9 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+const val MAX_USER_NAME_LENGTH = 40
+const val MAX_CURRENCY_LENGTH = 20
+
 enum class AppThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
@@ -25,7 +28,9 @@ data class UserSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val reminderHour: Int = 7,
     val reminderMinute: Int = 0,
-    val carryOverLeftover: Boolean = false
+    val carryOverLeftover: Boolean = false,
+    val hasRequestedNotificationPermission: Boolean = false,
+    val lastReminderZoneSignature: String = ""
 ) {
     val displayName: String
         get() = userName.trim().ifEmpty { "Student" }
@@ -44,7 +49,8 @@ data class UserSettings(
  * Maps common currency labels to a short symbol for the CoinsGraphic emblem.
  */
 fun currencySymbolFor(currency: String): String {
-    val normalized = currency.trim().lowercase(Locale.ROOT)
+    val trimmed = currency.trim()
+    val normalized = trimmed.lowercase(Locale.ROOT)
     return when {
         normalized.isEmpty() -> "₱"
         normalized in setOf("peso", "pesos", "php", "₱") -> "₱"
@@ -53,15 +59,24 @@ fun currencySymbolFor(currency: String): String {
         normalized in setOf("jpy", "yen", "¥") -> "¥"
         normalized in setOf("gbp", "pound", "pounds", "£") -> "£"
         normalized in setOf("krw", "won", "₩") -> "₩"
-        else -> normalized.first().uppercaseChar().toString()
+        else -> {
+            val firstCodePoint = trimmed.codePointAt(0)
+            val charCount = Character.charCount(firstCodePoint)
+            val firstGrapheme = trimmed.substring(0, charCount)
+            if (Character.isLetter(firstCodePoint)) {
+                firstGrapheme.uppercase(Locale.ROOT)
+            } else {
+                firstGrapheme
+            }
+        }
     }
 }
 
 /**
  * Formats 24-hour hour/minute values into a readable 12-hour clock label (e.g. "7:00 AM").
  */
-fun formatReminderTime(hour: Int, minute: Int): String {
+fun formatReminderTime(hour: Int, minute: Int, locale: Locale = Locale.getDefault()): String {
     val safeTime = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
-    val formatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+    val formatter = DateTimeFormatter.ofPattern("h:mm a", locale)
     return safeTime.format(formatter)
 }

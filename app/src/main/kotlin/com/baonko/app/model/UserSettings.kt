@@ -46,7 +46,7 @@ data class UserSettings(
 }
 
 /**
- * Maps common currency labels to a short symbol for the CoinsGraphic emblem.
+ * Maps common currency labels to a short symbol for the balance graphic emblem.
  */
 fun currencySymbolFor(currency: String): String {
     val trimmed = currency.trim()
@@ -70,6 +70,14 @@ fun currencySymbolFor(currency: String): String {
             }
         }
     }
+}
+
+/**
+ * Returns true when the user's configured currency represents Philippine Pesos.
+ */
+fun isPhpCurrency(currency: String): Boolean {
+    val normalized = currency.trim().lowercase(Locale.ROOT)
+    return normalized.isEmpty() || normalized in setOf("peso", "pesos", "php", "₱")
 }
 
 /**

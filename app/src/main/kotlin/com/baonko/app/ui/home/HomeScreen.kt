@@ -64,9 +64,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.baonko.app.model.BaonEntry
 import com.baonko.app.model.calculateBalance
 import com.baonko.app.model.formatBaonAmount
+import com.baonko.app.model.isPhpCurrency
 import com.baonko.app.model.normalizeAmount
 import com.baonko.app.model.sampleBaonEntries
-import com.baonko.app.ui.components.CoinsGraphic
+import com.baonko.app.ui.components.BaonMoneyGraphic
 import com.baonko.app.ui.components.EntryDialog
 import com.baonko.app.ui.theme.BaonKoTheme
 import kotlinx.coroutines.launch
@@ -312,10 +313,10 @@ private fun BaonBalanceCard(
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            CoinsGraphic(
+            BaonMoneyGraphic(
                 balance = normalizedBalance,
                 currencySymbol = currencySymbol,
-                size = 104.dp
+                usePhpAssets = isPhpCurrency(currencyLabel)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -519,6 +520,49 @@ fun HomeScreenDarkPreview() {
             currencyLabel = "Pesos",
             dailyBalance = calculateBalance(sampleBaonEntries),
             entries = sampleBaonEntries,
+            snackbarHostState = remember { SnackbarHostState() },
+            onSettingsClick = {},
+            onAddBaonClick = {},
+            onDeductPurchaseClick = {}
+        )
+    }
+}
+
+@Preview(
+    name = "Empty Baon Light",
+    showBackground = true,
+    showSystemUi = true
+)
+@Composable
+fun HomeScreenEmptyPreview() {
+    BaonKoTheme(darkTheme = false) {
+        HomeScreenContent(
+            userName = "Juan",
+            currencyLabel = "Pesos",
+            dailyBalance = 0.0,
+            entries = emptyList(),
+            snackbarHostState = remember { SnackbarHostState() },
+            onSettingsClick = {},
+            onAddBaonClick = {},
+            onDeductPurchaseClick = {}
+        )
+    }
+}
+
+@Preview(
+    name = "Empty Baon Dark",
+    showBackground = true,
+    showSystemUi = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+fun HomeScreenEmptyDarkPreview() {
+    BaonKoTheme(darkTheme = true) {
+        HomeScreenContent(
+            userName = "Juan",
+            currencyLabel = "Pesos",
+            dailyBalance = 0.0,
+            entries = emptyList(),
             snackbarHostState = remember { SnackbarHostState() },
             onSettingsClick = {},
             onAddBaonClick = {},

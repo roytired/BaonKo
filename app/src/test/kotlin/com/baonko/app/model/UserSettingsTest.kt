@@ -71,4 +71,21 @@ class UserSettingsTest {
         assertFalse(areAppAnimationsEnabled(disableAnimations = false, systemAnimationsDisabled = true))
         assertFalse(areAppAnimationsEnabled(disableAnimations = true, systemAnimationsDisabled = true))
     }
+
+    @Test
+    fun themeModeFromStoredName_resolvesAllValidEntriesAndFallsBackToSystem() {
+        AppThemeMode.entries.forEach { mode ->
+            assertEquals(mode, AppThemeMode.fromStoredName(mode.name))
+        }
+        assertEquals(AppThemeMode.SYSTEM, AppThemeMode.fromStoredName(null))
+        assertEquals(AppThemeMode.SYSTEM, AppThemeMode.fromStoredName(""))
+        assertEquals(AppThemeMode.SYSTEM, AppThemeMode.fromStoredName("UNKNOWN"))
+    }
+
+    @Test
+    fun formatReminderTime_handlesMidnightAndClampsOutOfRangeValues() {
+        assertEquals("12:00 AM", formatReminderTime(0, 0, Locale.US))
+        assertEquals("12:00 AM", formatReminderTime(-5, -1, Locale.US))
+        assertEquals("11:59 PM", formatReminderTime(99, 99, Locale.US))
+    }
 }

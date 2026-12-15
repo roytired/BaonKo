@@ -79,16 +79,17 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(useDarkTheme) {
+                    val lightBarDarkScrim = AndroidColor.argb(0x80, 0x1b, 0x1b, 0x1b)
                     enableEdgeToEdge(
                         statusBarStyle = if (useDarkTheme) {
                             SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                         } else {
-                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, lightBarDarkScrim)
                         },
                         navigationBarStyle = if (useDarkTheme) {
                             SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                         } else {
-                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, lightBarDarkScrim)
                         }
                     )
                 }

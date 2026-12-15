@@ -72,8 +72,8 @@ class DataStoreSettingsRepository(
                 colorPalette = AppColorPalette.fromStoredName(prefs[KEY_COLOR_PALETTE]),
                 useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: false,
                 disableAnimations = prefs[KEY_DISABLE_ANIMATIONS] ?: false,
-                reminderHour = prefs[KEY_REMINDER_HOUR] ?: 7,
-                reminderMinute = prefs[KEY_REMINDER_MINUTE] ?: 0,
+                reminderHour = (prefs[KEY_REMINDER_HOUR] ?: 7).coerceIn(0, 23),
+                reminderMinute = (prefs[KEY_REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
                 carryOverLeftover = prefs[KEY_CARRY_OVER_LEFTOVER] ?: false,
                 hasRequestedNotificationPermission = prefs[KEY_HAS_REQUESTED_NOTIF_PERMISSION] ?: false,
                 lastReminderZoneSignature = prefs[KEY_LAST_REMINDER_ZONE_SIGNATURE] ?: ""

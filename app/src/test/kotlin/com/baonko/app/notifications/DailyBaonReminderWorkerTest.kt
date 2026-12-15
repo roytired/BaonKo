@@ -4,10 +4,14 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import com.baonko.app.model.BaonEntry
 import com.baonko.app.model.UserSettings
+import com.baonko.app.model.formatBaonAmount
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class DailyBaonReminderWorkerTest {
@@ -161,5 +165,103 @@ class DailyBaonReminderWorkerTest {
 
         assertEquals(ListenableWorker.Result.success(), result)
         assertEquals(1, notificationCount)
+    }
+
+    @Test
+    fun runReminderWork_carryOverAndNegativeBalanceFormatExpectedNotification() = runTest {
+        var passedCarryOver = false
+        var observedBalanceText: String? = null
+
+        val result = DailyBaonReminderWorker.runReminderWork(
+            isTestReminder = false,
+            runAttemptCount = 0,
+            loadSettings = {
+                UserSettings(
+                    userName = "Ana",
+                    currency = "Pesos",
+                    carryOverLeftover = true
+                )
+            },
+            loadTodayEntries = { carryOverLeftover, _ ->
+                passedCarryOver = carryOverLeftover
+                listOf(
+                    BaonEntry(
+                        id = 1L,
+                        amount = 20.5,
+                        note = "Overspend",
+                        isAddition = false,
+                        timeLabel = "9:00 AM"
+                    )
+                )
+            },
+            showNotification = { _, balanceText ->
+                observedBalanceText = balanceText
+            },
+            saveZoneSignature = {},
+            pruneWork = {},
+            scheduleNextReminder = { _, _, _, _ -> }
+        )
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        assertTrue(passedCarryOver)
+        assertEquals("${formatBaonAmount(-20.5)} Pesos", observedBalanceText)
+
+        var wholeNegativeText: String? = null
+        DailyBaonReminderWorker.runReminderWork(
+            isTestReminder = true,
+            runAttemptCount = 0,
+            loadSettings = { UserSettings(currency = "Pesos") },
+            loadTodayEntries = { _, _ ->
+                listOf(
+                    BaonEntry(
+                        id = 2L,
+                        amount = 25.0,
+                        note = "Snack",
+                        isAddition = false,
+                        timeLabel = "10:00 AM"
+                    )
+                )
+            },
+            showNotification = { _, balanceText -> wholeNegativeText = balanceText },
+            saveZoneSignature = {},
+            pruneWork = {},
+            scheduleNextReminder = { _, _, _, _ -> }
+        )
+        assertEquals("-25 Pesos", wholeNegativeText)
+    }
+
+    @Test
+    fun runReminderWork_rethrowsCancellationExceptionDuringLoadAndPostSteps() = runTest {
+        try {
+            DailyBaonReminderWorker.runReminderWork(
+                isTestReminder = false,
+                runAttemptCount = 0,
+                loadSettings = { throw CancellationException("Cancelled load") },
+                loadTodayEntries = { _, _ -> emptyList() },
+                showNotification = { _, _ -> },
+                saveZoneSignature = {},
+                pruneWork = {},
+                scheduleNextReminder = { _, _, _, _ -> }
+            )
+            fail("Expected CancellationException from loadSettings to propagate")
+        } catch (_: CancellationException) {
+            // Expected
+        }
+
+        try {
+            DailyBaonReminderWorker.runReminderWork(
+                isTestReminder = false,
+                runAttemptCount = 0,
+                loadSettings = { UserSettings() },
+                loadTodayEntries = { _, _ -> emptyList() },
+                showNotification = { _, _ -> },
+                saveZoneSignature = { throw CancellationException("Cancelled save") },
+                pruneWork = {},
+                scheduleNextReminder = { _, _, _, _ -> }
+            )
+            fail("Expected CancellationException from saveZoneSignature to propagate")
+        } catch (_: CancellationException) {
+            // Expected
+        }
     }
 }

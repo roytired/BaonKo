@@ -69,4 +69,32 @@ class BaonEntryTest {
         assertEquals(0.01, parseEntryAmount("0.01")!!, 0.0)
         assertEquals(MAX_BAON_AMOUNT, parseEntryAmount("999999999.99")!!, 0.0)
     }
+
+    @Test
+    fun formatBaonAmount_formatsNegativeBalancesCleanly() {
+        assertEquals("-50", formatBaonAmount(-50.0, Locale.US))
+        assertEquals("-20.50", formatBaonAmount(-20.5, Locale.US))
+    }
+
+    @Test
+    fun sanitizeAndParseAmountInput_handlesLeadingDotAndArabicIndicDigits() {
+        assertEquals(".5", sanitizeAmountInput(".5"))
+        assertEquals(0.5, parseEntryAmount(".5")!!, 0.0)
+        assertEquals(".", sanitizeAmountInput("."))
+        assertNull(parseEntryAmount("."))
+        assertEquals("123.45", sanitizeAmountInput("١٢٣.٤٥"))
+        assertEquals(123.45, parseEntryAmount("١٢٣.٤٥")!!, 0.0)
+    }
+
+    @Test
+    fun calculateBalance_ignoresNonFiniteEntries() {
+        val entries = listOf(
+            BaonEntry(id = 1L, amount = 100.0, note = "Valid", isAddition = true, timeLabel = "7:00 AM"),
+            BaonEntry(id = 2L, amount = Double.NaN, note = "NaN", isAddition = true, timeLabel = "8:00 AM"),
+            BaonEntry(id = 3L, amount = Double.POSITIVE_INFINITY, note = "Inf", isAddition = false, timeLabel = "9:00 AM"),
+            BaonEntry(id = 4L, amount = Double.NEGATIVE_INFINITY, note = "NegInf", isAddition = true, timeLabel = "10:00 AM"),
+            BaonEntry(id = 5L, amount = 25.5, note = "Snack", isAddition = false, timeLabel = "11:00 AM")
+        )
+        assertEquals(74.5, calculateBalance(entries), 0.001)
+    }
 }

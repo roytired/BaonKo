@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +16,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -244,6 +247,9 @@ fun SettingsScreenContent(
     var nameInput by rememberSaveable { mutableStateOf(settings.userName) }
     var currencyInput by rememberSaveable { mutableStateOf(settings.currency) }
     var showTimePickerDialog by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val containerWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val isCompactLayout = containerWidthDp < 360.dp || density.fontScale >= 1.4f
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -256,6 +262,7 @@ fun SettingsScreenContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -364,22 +371,37 @@ fun SettingsScreenContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    AppThemeMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = AppThemeMode.entries.size
-                            ),
-                            selected = settings.themeMode == mode,
-                            onClick = { onThemeModeChange(mode) }
-                        ) {
-                            Text(
-                                text = mode.label,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                if (isCompactLayout) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AppThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.themeMode == mode,
+                                onClick = { onThemeModeChange(mode) },
+                                label = { Text(mode.label) }
                             )
+                        }
+                    }
+                } else {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        AppThemeMode.entries.forEachIndexed { index, mode ->
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = AppThemeMode.entries.size
+                                ),
+                                selected = settings.themeMode == mode,
+                                onClick = { onThemeModeChange(mode) }
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -412,7 +434,7 @@ fun SettingsScreenContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     AppColorPalette.entries.forEach { palette ->
-                        val (swatchPrimary, swatchContainer) = paletteSwatchColors(
+                        val (swatchPrimary, swatchContainer, swatchOnPrimary) = paletteSwatchColors(
                             palette = palette,
                             darkTheme = isDarkPalette
                         )
@@ -420,6 +442,7 @@ fun SettingsScreenContent(
                             label = palette.label,
                             primaryColor = swatchPrimary,
                             containerColor = swatchContainer,
+                            checkTint = swatchOnPrimary,
                             selected = settings.colorPalette == palette,
                             enabled = !isDynamicActive,
                             onClick = { onColorPaletteChange(palette) }
@@ -460,32 +483,72 @@ fun SettingsScreenContent(
 
             // 4. Daily Reminder Time
             SettingsSectionCard(title = "Daily Reminder") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Notifications,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = settings.formattedReminderTime,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Every 24 hours ($zoneIdLabel)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                if (isCompactLayout) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = settings.formattedReminderTime,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Every 24 hours ($zoneIdLabel)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = { showTimePickerDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text("Change")
+                        }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    FilledTonalButton(onClick = { showTimePickerDialog = true }) {
-                        Text("Change")
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Notifications,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = settings.formattedReminderTime,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Every 24 hours ($zoneIdLabel)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        FilledTonalButton(onClick = { showTimePickerDialog = true }) {
+                            Text("Change")
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -550,6 +613,7 @@ private fun ColorPaletteSwatch(
     label: String,
     primaryColor: Color,
     containerColor: Color,
+    checkTint: Color,
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -589,11 +653,6 @@ private fun ColorPaletteSwatch(
             contentAlignment = Alignment.Center
         ) {
             if (selected) {
-                val checkTint = if (primaryColor.luminance() > 0.5f) {
-                    Color.Black
-                } else {
-                    Color.White
-                }
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
@@ -667,7 +726,7 @@ private fun ReminderTimePickerDialog(
     val containerHeightDp = with(density) { containerSize.height.toDp() }
     val containerWidthDp = with(density) { containerSize.width.toDp() }
     val useCompactInput =
-        containerHeightDp < 500.dp || containerWidthDp < 360.dp || density.fontScale >= 1.4f
+        containerHeightDp < 500.dp || containerWidthDp < 380.dp || density.fontScale >= 1.4f
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -680,7 +739,9 @@ private fun ReminderTimePickerDialog(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (useCompactInput) {
-                    TimeInput(state = timePickerState)
+                    Box(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        TimeInput(state = timePickerState)
+                    }
                 } else {
                     TimePicker(state = timePickerState)
                 }
@@ -826,6 +887,73 @@ fun SettingsScreenDynamicPreview() {
             onCarryOverChange = {},
             supportsDynamicColor = true,
             systemAnimationsDisabled = true
+        )
+    }
+}
+
+@Preview(
+    name = "Settings Dark (Green)",
+    showBackground = true,
+    showSystemUi = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+fun SettingsScreenDarkGreenPreview() {
+    BaonKoTheme(
+        darkTheme = true,
+        colorPalette = AppColorPalette.MONEY_GREEN
+    ) {
+        SettingsScreenContent(
+            settings = UserSettings(
+                userName = "Juan",
+                currency = "Pesos",
+                themeMode = AppThemeMode.DARK,
+                colorPalette = AppColorPalette.MONEY_GREEN,
+                useDynamicColor = false,
+                disableAnimations = false,
+                reminderHour = 7,
+                reminderMinute = 30,
+                carryOverLeftover = false
+            ),
+            onBackClick = {},
+            onUserNameChange = {},
+            onCurrencyChange = {},
+            onThemeModeChange = {},
+            onReminderTimeChange = { _, _ -> },
+            onCarryOverChange = {},
+            supportsDynamicColor = true
+        )
+    }
+}
+
+@Preview(
+    name = "Settings Compact 200%",
+    showBackground = true,
+    widthDp = 320,
+    fontScale = 2.0f
+)
+@Composable
+fun SettingsScreenCompactPreview() {
+    BaonKoTheme(darkTheme = false) {
+        SettingsScreenContent(
+            settings = UserSettings(
+                userName = "Juan",
+                currency = "Pesos",
+                themeMode = AppThemeMode.SYSTEM,
+                colorPalette = AppColorPalette.MONEY_GREEN,
+                useDynamicColor = false,
+                disableAnimations = false,
+                reminderHour = 7,
+                reminderMinute = 30,
+                carryOverLeftover = false
+            ),
+            onBackClick = {},
+            onUserNameChange = {},
+            onCurrencyChange = {},
+            onThemeModeChange = {},
+            onReminderTimeChange = { _, _ -> },
+            onCarryOverChange = {},
+            supportsDynamicColor = true
         )
     }
 }

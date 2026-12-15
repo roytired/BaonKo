@@ -364,52 +364,106 @@ private fun ActionButtonsRow(
     onAddBaonClick: () -> Unit,
     onDeductPurchaseClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Button(
-            onClick = onAddBaonClick,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 52.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "Add Baon",
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+    val density = LocalDensity.current
+    val containerWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val useStackedButtons = containerWidthDp < 360.dp || density.fontScale >= 1.4f
 
-        FilledTonalButton(
-            onClick = onDeductPurchaseClick,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 52.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer
-            )
+    if (useStackedButtons) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "−",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "Deduct",
-                fontWeight = FontWeight.SemiBold
-            )
+            Button(
+                onClick = onAddBaonClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Add Baon",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            FilledTonalButton(
+                onClick = onDeductPurchaseClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                )
+            ) {
+                Text(
+                    text = "−",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Deduct",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = onAddBaonClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Add Baon",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            FilledTonalButton(
+                onClick = onDeductPurchaseClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                )
+            ) {
+                Text(
+                    text = "−",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Deduct",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }
@@ -424,6 +478,11 @@ private fun HistoryEntryRow(
         MaterialTheme.colorScheme.primaryContainer
     } else {
         MaterialTheme.colorScheme.errorContainer
+    }
+    val badgeContentColor = if (entry.isAddition) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onErrorContainer
     }
     val amountColor = if (entry.isAddition) {
         MaterialTheme.colorScheme.primary
@@ -464,7 +523,7 @@ private fun HistoryEntryRow(
                     fontSize = badgeFontSize,
                     lineHeight = badgeFontSize,
                     fontWeight = FontWeight.Bold,
-                    color = amountColor
+                    color = badgeContentColor
                 )
             }
 
@@ -524,7 +583,7 @@ private fun HistoryEntryRow(
                     color = amountColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 120.dp)
+                    modifier = Modifier.widthIn(max = (containerWidthDp * 0.42f).coerceAtLeast(120.dp))
                 )
             }
 
@@ -744,5 +803,27 @@ private fun PaletteContrastGallery(darkTheme: Boolean) {
                 }
             }
         }
+    }
+}
+
+@Preview(
+    name = "Compact 200%",
+    showBackground = true,
+    widthDp = 320,
+    fontScale = 2.0f
+)
+@Composable
+fun HomeScreenCompactPreview() {
+    BaonKoTheme(darkTheme = false) {
+        HomeScreenContent(
+            userName = "Juan",
+            currencyLabel = "Pesos",
+            dailyBalance = calculateBalance(sampleBaonEntries),
+            entries = sampleBaonEntries,
+            snackbarHostState = remember { SnackbarHostState() },
+            onSettingsClick = {},
+            onAddBaonClick = {},
+            onDeductPurchaseClick = {}
+        )
     }
 }

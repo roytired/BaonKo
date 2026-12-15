@@ -305,6 +305,119 @@ class HomeViewModelTest {
         assertEquals("2026-12-13", stored.dateKey)
         assertEquals(1765613700000L, stored.timestampMillis)
     }
+
+    @Test
+    fun carryOverLeftover_propagatesNegativePriorBalance() = runTest {
+        val repository = FakeBaonRepository()
+        repository.addEntry(amount = 50.0, note = "Yesterday overspend", isAddition = false, dateKey = "2026-12-13")
+        repository.addEntry(amount = 200.0, note = "Today baon", isAddition = true, dateKey = "2026-12-14")
+
+        val viewModel = HomeViewModel(
+            repository = repository,
+            settingsFlow = MutableStateFlow(UserSettings(carryOverLeftover = true)),
+            todayDateKeyProvider = { "2026-12-14" }
+        )
+
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        assertEquals(-50.0, viewModel.uiState.value.carriedOverAmount, 0.001)
+        assertEquals(150.0, viewModel.uiState.value.dailyBalance, 0.001)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun addEntry_afterMidnightWithoutManualRefresh_rollsDateForward() = runTest {
+        val repository = FakeBaonRepository()
+        repository.addEntry(amount = 100.0, note = "Yesterday", isAddition = true, dateKey = "2026-12-14")
+
+        var currentDate = "2026-12-14"
+        val viewModel = HomeViewModel(
+            repository = repository,
+            settingsFlow = MutableStateFlow(UserSettings(carryOverLeftover = false)),
+            todayDateKeyProvider = { currentDate }
+        )
+
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.todayEntries.size)
+
+        // Clock crosses midnight without calling refreshTodayDate() first
+        currentDate = "2026-12-15"
+        viewModel.addEntry(amount = 250.0, note = "New Day", isAddition = true)
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.todayEntries.size)
+        assertEquals("New Day", viewModel.uiState.value.todayEntries.single().note)
+        assertEquals(250.0, viewModel.uiState.value.dailyBalance, 0.001)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun restoreEntry_rejectsInvalidAmounts() = runTest {
+        val repository = FakeBaonRepository()
+        val viewModel = HomeViewModel(
+            repository = repository,
+            todayDateKeyProvider = { "2026-12-14" }
+        )
+
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        listOf(0.0, -5.0, Double.NaN, Double.POSITIVE_INFINITY).forEachIndexed { idx, invalidAmount ->
+            viewModel.restoreEntry(
+                BaonEntry(
+                    id = idx + 1L,
+                    amount = invalidAmount,
+                    note = "Invalid",
+                    isAddition = true,
+                    timeLabel = "8:00 AM",
+                    dateKey = "2026-12-14"
+                )
+            )
+        }
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.uiState.value.todayEntries.size)
+        assertEquals(0.0, viewModel.uiState.value.dailyBalance, 0.0)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun writeFailures_areHandledGracefullyWithoutCrashing() = runTest {
+        val repository = FakeBaonRepository().apply {
+            writeException = IllegalStateException("Disk I/O failure")
+        }
+        val viewModel = HomeViewModel(
+            repository = repository,
+            todayDateKeyProvider = { "2026-12-14" }
+        )
+
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        viewModel.addEntry(amount = 100.0, note = "Lunch", isAddition = true)
+        viewModel.deleteEntry(1L)
+        viewModel.restoreEntry(
+            BaonEntry(
+                id = 1L,
+                amount = 100.0,
+                note = "Lunch",
+                isAddition = true,
+                timeLabel = "12:00 PM",
+                dateKey = "2026-12-14"
+            )
+        )
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isLoaded)
+        assertEquals(0, viewModel.uiState.value.todayEntries.size)
+
+        collectJob.cancel()
+    }
 }
 
 private class FakeBaonEntryDao : BaonEntryDao {
@@ -333,6 +446,7 @@ private class FakeBaonEntryDao : BaonEntryDao {
 private class FakeBaonRepository : BaonRepository {
     private data class StoredEntry(val entry: BaonEntry, val dateKey: String)
 
+    var writeException: Throwable? = null
     private var nextId = 1L
     private val items = MutableStateFlow<List<StoredEntry>>(emptyList())
 
@@ -355,6 +469,7 @@ private class FakeBaonRepository : BaonRepository {
         timestampMillis: Long,
         dateKey: String
     ) {
+        writeException?.let { throw it }
         val newEntry = BaonEntry(
             id = nextId++,
             amount = amount,
@@ -368,11 +483,13 @@ private class FakeBaonRepository : BaonRepository {
     }
 
     override suspend fun restoreEntry(entry: BaonEntry) {
+        writeException?.let { throw it }
         val restoredDateKey = entry.dateKey.ifBlank { "2026-12-14" }
         items.value = listOf(StoredEntry(entry.copy(dateKey = restoredDateKey), restoredDateKey)) + items.value
     }
 
     override suspend fun deleteEntry(entryId: Long) {
+        writeException?.let { throw it }
         items.value = items.value.filterNot { it.entry.id == entryId }
     }
 }

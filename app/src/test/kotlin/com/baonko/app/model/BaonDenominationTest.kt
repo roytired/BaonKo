@@ -151,4 +151,34 @@ class BaonDenominationTest {
         assertFalse(isPhpCurrency("EUR"))
         assertFalse(isPhpCurrency("JPY"))
     }
+
+    @Test
+    fun formatOverflowBadge_handlesBoundariesAndMillions() {
+        assertEquals("+0", formatOverflowBadge(-1))
+        assertEquals("+0", formatOverflowBadge(0))
+        assertEquals("+999", formatOverflowBadge(999))
+        assertEquals("+1K", formatOverflowBadge(1_000))
+        assertEquals("+999K", formatOverflowBadge(999_999))
+        assertEquals("+1M", formatOverflowBadge(1_000_000))
+        assertEquals("+2M", formatOverflowBadge(2_500_000))
+    }
+
+    @Test
+    fun calculatePhpBreakdown_handlesSubCentRoundingNegativeInfinityAndMultiEntryTotals() {
+        assertTrue(calculatePhpBreakdown(0.004).isEmpty)
+        assertTrue(calculatePhpBreakdown(Double.NEGATIVE_INFINITY).isEmpty)
+
+        val largeAccumulatedBalance = 2_000_000_000.0
+        val breakdown = calculatePhpBreakdown(largeAccumulatedBalance, preferTwentyCoin = true)
+        assertEquals(
+            listOf(DenominationCount(PhpDenomination.BILL_1000, 2_000_000)),
+            breakdown.bills
+        )
+        assertTrue(breakdown.coins.isEmpty())
+
+        val plan = buildMoneyDisplayPlan(breakdown)
+        assertEquals(MAX_VISIBLE_BILLS, plan.visibleBills.size)
+        assertEquals(1_999_996, plan.overflowBillCount)
+        assertEquals("+1M", formatOverflowBadge(plan.overflowBillCount))
+    }
 }

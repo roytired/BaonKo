@@ -285,12 +285,22 @@ fun colorSchemeFor(palette: AppColorPalette, darkTheme: Boolean): ColorScheme = 
     AppColorPalette.NEUTRAL_SLATE -> if (darkTheme) NeutralSlateDarkColorScheme else NeutralSlateLightColorScheme
 }
 
+data class PaletteSwatchColors(
+    val primary: Color,
+    val container: Color,
+    val onPrimary: Color
+)
+
 /**
- * Returns the primary and container preview colors for rendering a palette swatch in Settings.
+ * Returns the primary, container, and onPrimary preview colors for rendering a palette swatch in Settings.
  */
-fun paletteSwatchColors(palette: AppColorPalette, darkTheme: Boolean): Pair<Color, Color> {
+fun paletteSwatchColors(palette: AppColorPalette, darkTheme: Boolean): PaletteSwatchColors {
     val scheme = colorSchemeFor(palette, darkTheme)
-    return scheme.primary to scheme.primaryContainer
+    return PaletteSwatchColors(
+        primary = scheme.primary,
+        container = scheme.primaryContainer,
+        onPrimary = scheme.onPrimary
+    )
 }
 
 @Composable

@@ -75,6 +75,7 @@ import com.baonko.app.ui.theme.CoinGold
 import com.baonko.app.ui.theme.CoinGoldDark
 import com.baonko.app.ui.theme.CoinGoldLight
 import com.baonko.app.ui.theme.LocalAnimationsEnabled
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -176,6 +177,7 @@ fun BaonMoneyGraphic(
         if (animationsEnabled) {
             AnimatedContent(
                 targetState = mode,
+                contentKey = { if (it is MoneyGraphicMode.GenericCoins) "GenericCoins" else it },
                 transitionSpec = {
                     (fadeIn(animationSpec = tween(durationMillis = 240)) +
                         scaleIn(
@@ -403,7 +405,7 @@ private fun EmptyBaonFliesGraphic(
     val trailColor = onContainer.copy(alpha = 0.45f)
     val flyBodyColor = Color(0xFF2B3A42)
     val flyAccentColor = Color(0xFF455A64)
-    val flyEdgeHighlight = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+    val flyEdgeHighlight = Color.White.copy(alpha = 0.65f)
     val flyWingFill = Color(0xFFE3F2FD).copy(alpha = 0.90f)
     val flyWingStroke = Color(0xFF546E7A)
 
@@ -701,7 +703,11 @@ private fun GenericCoinsStackGraphic(
                 }
             }
 
-            val leftStackCount = if (level >= 2) level else 0
+            val leftStackCount = if (animatedLevel > 1.01f) {
+                ceil(animatedLevel).toInt().coerceIn(2, 5)
+            } else {
+                0
+            }
             if (leftStackCount > 0) {
                 val stackLeft = w * 0.13f
                 val stackWidth = w * 0.42f

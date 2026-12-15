@@ -7,15 +7,19 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.ExistingWorkPolicy
 import com.baonko.app.data.DataStoreSettingsRepository
 import com.baonko.app.data.SettingsRepository
+import com.baonko.app.model.AppColorPalette
 import com.baonko.app.model.AppThemeMode
 import com.baonko.app.model.MAX_CURRENCY_LENGTH
 import com.baonko.app.model.MAX_USER_NAME_LENGTH
 import com.baonko.app.model.UserSettings
+import com.baonko.app.model.takeSafeChars
 import com.baonko.app.notifications.ReminderScheduler
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -25,38 +29,35 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val onReminderTimeUpdated: (hour: Int, minute: Int) -> Unit = { _, _ -> },
-    private val zoneSignatureProvider: () -> String = { ReminderScheduler.currentZoneSignature() }
+    private val zoneSignatureProvider: () -> String = { ReminderScheduler.currentZoneSignature() },
+    private val persistenceScope: CoroutineScope? = null
 ) : ViewModel() {
 
-    val settings: StateFlow<UserSettings> = settingsRepository.settingsFlow.stateIn(
+    val settings: StateFlow<UserSettings?> = settingsRepository.settingsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = UserSettings()
+        initialValue = null
     )
 
-    val isSettingsLoaded: StateFlow<Boolean> = settingsRepository.settingsFlow
-        .map { true }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = false
-        )
-
     fun updateUserName(name: String) {
-        val sanitized = name
-            .replace('\r', ' ')
-            .replace('\n', ' ')
-            .take(MAX_USER_NAME_LENGTH)
+        val sanitized = takeSafeChars(
+            name
+                .replace('\r', ' ')
+                .replace('\n', ' '),
+            MAX_USER_NAME_LENGTH
+        )
         launchSafe {
             settingsRepository.updateUserName(sanitized)
         }
     }
 
     fun updateCurrency(currency: String) {
-        val sanitized = currency
-            .replace('\r', ' ')
-            .replace('\n', ' ')
-            .take(MAX_CURRENCY_LENGTH)
+        val sanitized = takeSafeChars(
+            currency
+                .replace('\r', ' ')
+                .replace('\n', ' '),
+            MAX_CURRENCY_LENGTH
+        )
         launchSafe {
             settingsRepository.updateCurrency(sanitized)
         }
@@ -68,12 +69,33 @@ class SettingsViewModel(
         }
     }
 
+    fun updateColorPalette(palette: AppColorPalette) {
+        launchSafe {
+            settingsRepository.updateColorPalette(palette)
+        }
+    }
+
+    fun updateUseDynamicColor(enabled: Boolean) {
+        launchSafe {
+            settingsRepository.updateUseDynamicColor(enabled)
+        }
+    }
+
+    fun updateDisableAnimations(disabled: Boolean) {
+        launchSafe {
+            settingsRepository.updateDisableAnimations(disabled)
+        }
+    }
+
     fun updateReminderTime(hour: Int, minute: Int) {
         val safeHour = hour.coerceIn(0, 23)
         val safeMinute = minute.coerceIn(0, 59)
         launchSafe {
-            settingsRepository.updateReminderTime(safeHour, safeMinute)
-            settingsRepository.updateLastReminderZoneSignature(zoneSignatureProvider())
+            settingsRepository.updateReminderTimeAndZone(
+                hour = safeHour,
+                minute = safeMinute,
+                zoneSignature = zoneSignatureProvider()
+            )
             onReminderTimeUpdated(safeHour, safeMinute)
         }
     }
@@ -85,7 +107,7 @@ class SettingsViewModel(
     }
 
     private fun launchSafe(block: suspend () -> Unit) {
-        viewModelScope.launch {
+        (persistenceScope ?: viewModelScope).launch {
             try {
                 block()
             } catch (e: CancellationException) {
@@ -97,6 +119,11 @@ class SettingsViewModel(
     }
 
     companion object {
+        // Serialized app-level scope so pending saves and rescheduling finish even if user pops Back immediately
+        private val appPersistenceScope = CoroutineScope(
+            SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
+        )
+
         fun provideFactory(context: Context): ViewModelProvider.Factory {
             val appContext = context.applicationContext
             val repository = DataStoreSettingsRepository.getInstance(appContext)
@@ -112,7 +139,8 @@ class SettingsViewModel(
                                 minute = minute,
                                 policy = ExistingWorkPolicy.REPLACE
                             )
-                        }
+                        },
+                        persistenceScope = appPersistenceScope
                     ) as T
                 }
             }

@@ -29,19 +29,29 @@ data class BaonEntryEntity(
 fun todayDateKey(): String = LocalDate.now().toString()
 
 /**
+ * Formats an epoch timestamp into a readable local clock time (e.g., "10:30 AM").
+ */
+fun formatEntryTime(
+    timestampMillis: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault()
+): String {
+    val formatter = DateTimeFormatter.ofPattern("h:mm a", locale)
+    return Instant.ofEpochMilli(timestampMillis)
+        .atZone(zoneId)
+        .format(formatter)
+}
+
+/**
  * Converts a database row into the simple UI model used by HomeScreen.
  */
-fun BaonEntryEntity.toModel(): BaonEntry {
-    val formatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
-    val timeLabel = Instant.ofEpochMilli(timestampMillis)
-        .atZone(ZoneId.systemDefault())
-        .format(formatter)
+fun BaonEntryEntity.toModel(zoneId: ZoneId = ZoneId.systemDefault()): BaonEntry {
     return BaonEntry(
         id = id,
         amount = amount,
         note = note,
         isAddition = isAddition,
-        timeLabel = timeLabel,
+        timeLabel = formatEntryTime(timestampMillis, zoneId),
         dateKey = dateKey,
         timestampMillis = timestampMillis
     )

@@ -6,6 +6,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import java.time.Duration
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit
 object ReminderScheduler {
 
     const val UNIQUE_WORK_NAME = "baonko_daily_reminder_work"
+    const val UNIQUE_TEST_WORK_NAME = "baonko_test_reminder_work"
     const val KEY_IS_TEST_REMINDER = "is_test_reminder"
 
     /**
@@ -38,15 +40,14 @@ object ReminderScheduler {
     ): Long {
         val safeHour = targetHour.coerceIn(0, 23)
         val safeMinute = targetMinute.coerceIn(0, 59)
+        val targetTime = LocalTime.of(safeHour, safeMinute)
 
-        var nextTrigger = now
-            .withHour(safeHour)
-            .withMinute(safeMinute)
-            .withSecond(0)
-            .withNano(0)
+        var candidateDate = now.toLocalDate()
+        var nextTrigger = ZonedDateTime.of(candidateDate, targetTime, now.zone)
 
         while (Duration.between(now, nextTrigger).toMillis() <= minimumDelayMillis) {
-            nextTrigger = nextTrigger.plusDays(1)
+            candidateDate = candidateDate.plusDays(1)
+            nextTrigger = ZonedDateTime.of(candidateDate, targetTime, now.zone)
         }
 
         return Duration.between(now, nextTrigger).toMillis()
@@ -88,6 +89,17 @@ object ReminderScheduler {
         val testRequest = OneTimeWorkRequestBuilder<DailyBaonReminderWorker>()
             .setInputData(workDataOf(KEY_IS_TEST_REMINDER to true))
             .build()
-        WorkManager.getInstance(context.applicationContext).enqueue(testRequest)
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            UNIQUE_TEST_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            testRequest
+        )
+    }
+
+    /**
+     * Removes finished/cancelled WorkManager records so daily history does not grow indefinitely.
+     */
+    fun pruneCompletedWork(context: Context) {
+        WorkManager.getInstance(context.applicationContext).pruneWork()
     }
 }

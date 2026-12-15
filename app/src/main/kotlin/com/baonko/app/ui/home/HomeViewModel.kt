@@ -8,6 +8,7 @@ import com.baonko.app.data.BaonDatabase
 import com.baonko.app.data.BaonRepository
 import com.baonko.app.data.DataStoreSettingsRepository
 import com.baonko.app.data.RoomBaonRepository
+import com.baonko.app.data.formatEntryTime
 import com.baonko.app.data.todayDateKey
 import com.baonko.app.model.BaonEntry
 import com.baonko.app.model.MAX_NOTE_LENGTH
@@ -15,6 +16,8 @@ import com.baonko.app.model.UserSettings
 import com.baonko.app.model.calculateBalance
 import com.baonko.app.model.isValidEntryAmount
 import com.baonko.app.model.normalizeAmount
+import com.baonko.app.model.takeSafeChars
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -38,7 +41,8 @@ data class HomeUiState(
     val todayEntries: List<BaonEntry> = emptyList(),
     val dailyBalance: Double = 0.0,
     val carriedOverAmount: Double = 0.0,
-    val carryOverLeftover: Boolean = false
+    val carryOverLeftover: Boolean = false,
+    val isLoaded: Boolean = false
 )
 
 /**
@@ -49,20 +53,29 @@ data class HomeUiState(
 class HomeViewModel(
     private val repository: BaonRepository,
     settingsFlow: Flow<UserSettings> = flowOf(UserSettings()),
-    private val todayDateKeyProvider: () -> String = ::todayDateKey
+    private val todayDateKeyProvider: () -> String = ::todayDateKey,
+    private val zoneIdProvider: () -> ZoneId = ZoneId::systemDefault
 ) : ViewModel() {
 
-    private val currentDateKey = MutableStateFlow(todayDateKeyProvider())
+    private val currentDateAndZone = MutableStateFlow(todayDateKeyProvider() to zoneIdProvider())
 
-    private val entriesUpToTodayFlow = currentDateKey.flatMapLatest { dateKey ->
-        repository.observeEntriesUpToDate(dateKey).map { entries -> dateKey to entries }
+    private val entriesUpToTodayFlow = currentDateAndZone.flatMapLatest { (dateKey, zoneId) ->
+        repository.observeEntriesUpToDate(dateKey).map { entries -> Triple(dateKey, zoneId, entries) }
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
         entriesUpToTodayFlow,
         settingsFlow
-    ) { (dateKey, entriesUpToToday), settings ->
-        val todayEntries = entriesUpToToday.filter { it.dateKey == dateKey }
+    ) { (dateKey, zoneId, entriesUpToToday), settings ->
+        val todayEntries = entriesUpToToday
+            .filter { it.dateKey == dateKey }
+            .map { entry ->
+                if (entry.timestampMillis > 0L) {
+                    entry.copy(timeLabel = formatEntryTime(entry.timestampMillis, zoneId))
+                } else {
+                    entry
+                }
+            }
         val priorEntries = entriesUpToToday.filter { it.dateKey < dateKey }
         val todayNet = calculateBalance(todayEntries)
         val priorNet = calculateBalance(priorEntries)
@@ -76,7 +89,8 @@ class HomeViewModel(
             todayEntries = todayEntries,
             dailyBalance = if (carryOver) totalNet else todayNet,
             carriedOverAmount = if (carryOver) priorNet else 0.0,
-            carryOverLeftover = carryOver
+            carryOverLeftover = carryOver,
+            isLoaded = true
         )
     }.stateIn(
         scope = viewModelScope,
@@ -85,22 +99,23 @@ class HomeViewModel(
     )
 
     fun refreshTodayDate() {
-        currentDateKey.value = todayDateKeyProvider()
+        currentDateAndZone.value = todayDateKeyProvider() to zoneIdProvider()
     }
 
     fun addEntry(amount: Double, note: String, isAddition: Boolean) {
         if (!isValidEntryAmount(amount)) return
         val normalizedAmount = normalizeAmount(amount)
         val defaultNote = if (isAddition) "Baon Added" else "Purchase"
-        val sanitizedNote = note
-            .replace('\r', ' ')
-            .replace('\n', ' ')
-            .trim()
-            .take(MAX_NOTE_LENGTH)
-            .ifEmpty { defaultNote }
+        val sanitizedNote = takeSafeChars(
+            note
+                .replace('\r', ' ')
+                .replace('\n', ' ')
+                .trim(),
+            MAX_NOTE_LENGTH
+        ).ifEmpty { defaultNote }
 
         val dateKey = todayDateKeyProvider()
-        currentDateKey.value = dateKey
+        currentDateAndZone.value = dateKey to zoneIdProvider()
         viewModelScope.launch {
             try {
                 repository.addEntry(

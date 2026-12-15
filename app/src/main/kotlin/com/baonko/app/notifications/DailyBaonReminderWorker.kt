@@ -8,6 +8,8 @@ import com.baonko.app.data.BaonDatabase
 import com.baonko.app.data.DataStoreSettingsRepository
 import com.baonko.app.data.RoomBaonRepository
 import com.baonko.app.data.todayDateKey
+import com.baonko.app.model.BaonEntry
+import com.baonko.app.model.UserSettings
 import com.baonko.app.model.calculateBalance
 import com.baonko.app.model.formatBaonAmount
 import java.util.concurrent.TimeUnit
@@ -24,49 +26,119 @@ class DailyBaonReminderWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        return try {
-            val settingsRepository = DataStoreSettingsRepository.getInstance(applicationContext)
-            val settings = settingsRepository.settingsFlow.first()
+        val settingsRepository = DataStoreSettingsRepository.getInstance(applicationContext)
+        val repository = RoomBaonRepository(
+            BaonDatabase.getInstance(applicationContext).baonEntryDao()
+        )
+        val isTestReminder = inputData.getBoolean(ReminderScheduler.KEY_IS_TEST_REMINDER, false)
 
-            val repository = RoomBaonRepository(
-                BaonDatabase.getInstance(applicationContext).baonEntryDao()
-            )
-
-            val todayKey = todayDateKey()
-            val entries = if (settings.carryOverLeftover) {
-                repository.observeEntriesUpToDate(todayKey).first()
-            } else {
-                repository.observeEntriesForDate(todayKey).first()
-            }
-
-            val balance = calculateBalance(entries)
-            val balanceText = "${formatBaonAmount(balance)} ${settings.displayCurrency}"
-
-            BaonNotificationHelper.showDailyReminderNotification(
-                context = applicationContext,
-                userName = settings.displayName,
-                balanceText = balanceText
-            )
-
-            val isTestReminder = inputData.getBoolean(ReminderScheduler.KEY_IS_TEST_REMINDER, false)
-            if (!isTestReminder) {
+        return runReminderWork(
+            isTestReminder = isTestReminder,
+            runAttemptCount = runAttemptCount,
+            loadSettings = { settingsRepository.settingsFlow.first() },
+            loadTodayEntries = { carryOverLeftover, todayKey ->
+                if (carryOverLeftover) {
+                    repository.observeEntriesUpToDate(todayKey).first()
+                } else {
+                    repository.observeEntriesForDate(todayKey).first()
+                }
+            },
+            showNotification = { userName, balanceText ->
+                BaonNotificationHelper.showDailyReminderNotification(
+                    context = applicationContext,
+                    userName = userName,
+                    balanceText = balanceText
+                )
+            },
+            saveZoneSignature = { signature ->
+                settingsRepository.updateLastReminderZoneSignature(signature)
+            },
+            pruneWork = {
+                ReminderScheduler.pruneCompletedWork(applicationContext)
+            },
+            scheduleNextReminder = { hour, minute, policy, minimumDelayMillis ->
                 ReminderScheduler.scheduleDailyReminder(
                     context = applicationContext,
-                    hour = settings.reminderHour,
-                    minute = settings.reminderMinute,
-                    policy = ExistingWorkPolicy.REPLACE,
-                    minimumDelayMillis = TimeUnit.MINUTES.toMillis(1)
-                )
-                settingsRepository.updateLastReminderZoneSignature(
-                    ReminderScheduler.currentZoneSignature()
+                    hour = hour,
+                    minute = minute,
+                    policy = policy,
+                    minimumDelayMillis = minimumDelayMillis
                 )
             }
+        )
+    }
 
-            Result.success()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            Result.retry()
+    companion object {
+        internal const val MAX_RETRY_ATTEMPTS = 3
+
+        internal suspend fun runReminderWork(
+            isTestReminder: Boolean,
+            runAttemptCount: Int,
+            loadSettings: suspend () -> UserSettings,
+            loadTodayEntries: suspend (carryOverLeftover: Boolean, todayKey: String) -> List<BaonEntry>,
+            showNotification: (userName: String, balanceText: String) -> Unit,
+            saveZoneSignature: suspend (signature: String) -> Unit,
+            pruneWork: () -> Unit,
+            scheduleNextReminder: (
+                hour: Int,
+                minute: Int,
+                policy: ExistingWorkPolicy,
+                minimumDelayMillis: Long
+            ) -> Unit,
+            todayKeyProvider: () -> String = ::todayDateKey,
+            zoneSignatureProvider: () -> String = { ReminderScheduler.currentZoneSignature() }
+        ): Result {
+            val settings = try {
+                val loaded = loadSettings()
+                val todayKey = todayKeyProvider()
+                val entries = loadTodayEntries(loaded.carryOverLeftover, todayKey)
+                val balance = calculateBalance(entries)
+                val balanceText = "${formatBaonAmount(balance)} ${loaded.displayCurrency}"
+
+                showNotification(loaded.displayName, balanceText)
+                loaded
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return if (!isTestReminder && runAttemptCount < MAX_RETRY_ATTEMPTS) {
+                    Result.retry()
+                } else {
+                    Result.failure()
+                }
+            }
+
+            if (!isTestReminder) {
+                try {
+                    saveZoneSignature(zoneSignatureProvider())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort: avoid retrying after the notification was already posted
+                }
+
+                try {
+                    pruneWork()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Best-effort cleanup of completed WorkManager rows
+                }
+
+                try {
+                    scheduleNextReminder(
+                        settings.reminderHour,
+                        settings.reminderMinute,
+                        ExistingWorkPolicy.APPEND_OR_REPLACE,
+                        TimeUnit.MINUTES.toMillis(1)
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Final non-retrying step so retries never chain duplicate BLOCKED nodes
+                }
+            }
+
+            return Result.success()
         }
     }
 }

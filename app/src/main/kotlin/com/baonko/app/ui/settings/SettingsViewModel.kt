@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.ExistingWorkPolicy
 import com.baonko.app.data.DataStoreSettingsRepository
 import com.baonko.app.data.SettingsRepository
+import com.baonko.app.model.AppColorPalette
 import com.baonko.app.model.AppThemeMode
 import com.baonko.app.model.MAX_CURRENCY_LENGTH
 import com.baonko.app.model.MAX_USER_NAME_LENGTH
@@ -65,6 +66,24 @@ class SettingsViewModel(
     fun updateThemeMode(themeMode: AppThemeMode) {
         launchSafe {
             settingsRepository.updateThemeMode(themeMode)
+        }
+    }
+
+    fun updateColorPalette(palette: AppColorPalette) {
+        launchSafe {
+            settingsRepository.updateColorPalette(palette)
+        }
+    }
+
+    fun updateUseDynamicColor(enabled: Boolean) {
+        launchSafe {
+            settingsRepository.updateUseDynamicColor(enabled)
+        }
+    }
+
+    fun updateDisableAnimations(disabled: Boolean) {
+        launchSafe {
+            settingsRepository.updateDisableAnimations(disabled)
         }
     }
 

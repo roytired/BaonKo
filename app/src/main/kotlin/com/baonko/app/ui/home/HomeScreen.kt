@@ -64,6 +64,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.baonko.app.model.AppColorPalette
 import com.baonko.app.model.BaonEntry
 import com.baonko.app.model.calculateBalance
 import com.baonko.app.model.formatBaonAmount
@@ -652,5 +653,96 @@ fun HomeScreenEmptyDarkPreview() {
             onAddBaonClick = {},
             onDeductPurchaseClick = {}
         )
+    }
+}
+
+@Preview(
+    name = "Palettes Light",
+    showBackground = true,
+    heightDp = 1200
+)
+@Composable
+fun HomePalettesLightPreview() {
+    PaletteContrastGallery(darkTheme = false)
+}
+
+@Preview(
+    name = "Palettes Dark",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    heightDp = 1200
+)
+@Composable
+fun HomePalettesDarkPreview() {
+    PaletteContrastGallery(darkTheme = true)
+}
+
+@Composable
+private fun PaletteContrastGallery(darkTheme: Boolean) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        AppColorPalette.entries.forEach { palette ->
+            BaonKoTheme(
+                darkTheme = darkTheme,
+                colorPalette = palette,
+                animationsEnabled = false
+            ) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = palette.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "420 Pesos",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        HistoryEntryRow(
+                            entry = sampleBaonEntries.last(),
+                            currencyLabel = "Pesos",
+                            onDeleteClick = {}
+                        )
+                        HistoryEntryRow(
+                            entry = sampleBaonEntries.first(),
+                            currencyLabel = "Pesos",
+                            onDeleteClick = {}
+                        )
+                    }
+                }
+            }
+        }
     }
 }

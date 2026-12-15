@@ -74,6 +74,7 @@ import com.baonko.app.ui.theme.CoinEmblemBrown
 import com.baonko.app.ui.theme.CoinGold
 import com.baonko.app.ui.theme.CoinGoldDark
 import com.baonko.app.ui.theme.CoinGoldLight
+import com.baonko.app.ui.theme.LocalAnimationsEnabled
 import kotlin.math.roundToInt
 
 /**
@@ -122,6 +123,7 @@ private sealed interface MoneyGraphicMode {
 fun BaonMoneyGraphic(
     balance: Double,
     modifier: Modifier = Modifier,
+    animationsEnabled: Boolean = LocalAnimationsEnabled.current,
     currencySymbol: String = "₱",
     usePhpAssets: Boolean = true,
     preferTwentyCoin: Boolean = true
@@ -153,44 +155,69 @@ fun BaonMoneyGraphic(
         is MoneyGraphicMode.GenericCoins -> "Allowance coin stack visual"
     }
 
+    val sizeModifier = if (animationsEnabled) {
+        Modifier.animateContentSize(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 116.dp)
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
+            .then(sizeModifier)
             .semantics { contentDescription = accessibilityLabel },
         contentAlignment = Alignment.Center
     ) {
-        AnimatedContent(
-            targetState = mode,
-            transitionSpec = {
-                (fadeIn(animationSpec = tween(durationMillis = 240)) +
-                    scaleIn(
-                        initialScale = 0.88f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    )).togetherWith(
-                    fadeOut(animationSpec = tween(durationMillis = 170)) +
-                        scaleOut(targetScale = 0.92f)
-                )
-            },
-            label = "baonMoneyGraphic"
-        ) { targetMode ->
-            when (targetMode) {
-                MoneyGraphicMode.EmptyFlies -> EmptyBaonFliesGraphic()
-                is MoneyGraphicMode.PhpMoney -> PhpMoneyStackGraphic(plan = targetMode.plan)
-                is MoneyGraphicMode.GenericCoins -> GenericCoinsStackGraphic(
-                    level = targetMode.level,
-                    currencySymbol = targetMode.symbol
+        if (animationsEnabled) {
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(durationMillis = 240)) +
+                        scaleIn(
+                            initialScale = 0.88f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )).togetherWith(
+                        fadeOut(animationSpec = tween(durationMillis = 170)) +
+                            scaleOut(targetScale = 0.92f)
+                    )
+                },
+                label = "baonMoneyGraphic"
+            ) { targetMode ->
+                MoneyGraphicBody(
+                    mode = targetMode,
+                    animationsEnabled = true
                 )
             }
+        } else {
+            MoneyGraphicBody(
+                mode = mode,
+                animationsEnabled = false
+            )
         }
+    }
+}
+
+@Composable
+private fun MoneyGraphicBody(
+    mode: MoneyGraphicMode,
+    animationsEnabled: Boolean
+) {
+    when (mode) {
+        MoneyGraphicMode.EmptyFlies -> EmptyBaonFliesGraphic(animationsEnabled = animationsEnabled)
+        is MoneyGraphicMode.PhpMoney -> PhpMoneyStackGraphic(plan = mode.plan)
+        is MoneyGraphicMode.GenericCoins -> GenericCoinsStackGraphic(
+            level = mode.level,
+            currencySymbol = mode.symbol,
+            animationsEnabled = animationsEnabled
+        )
     }
 }
 
@@ -351,18 +378,24 @@ private fun OverflowPillBadge(
 @Composable
 private fun EmptyBaonFliesGraphic(
     modifier: Modifier = Modifier,
-    size: Dp = 112.dp
+    size: Dp = 112.dp,
+    animationsEnabled: Boolean = true
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "emptyFliesBob")
-    val bobOffset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bobPhase"
-    )
+    val bobOffset = if (animationsEnabled) {
+        val infiniteTransition = rememberInfiniteTransition(label = "emptyFliesBob")
+        val animatedBob by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bobPhase"
+        )
+        animatedBob
+    } else {
+        0.5f
+    }
 
     val onContainer = MaterialTheme.colorScheme.onPrimaryContainer
     val haloColor = onContainer.copy(alpha = 0.08f)
@@ -370,7 +403,7 @@ private fun EmptyBaonFliesGraphic(
     val trailColor = onContainer.copy(alpha = 0.45f)
     val flyBodyColor = Color(0xFF2B3A42)
     val flyAccentColor = Color(0xFF455A64)
-    val flyEdgeHighlight = Color(0xFFE8F5E9).copy(alpha = 0.65f)
+    val flyEdgeHighlight = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
     val flyWingFill = Color(0xFFE3F2FD).copy(alpha = 0.90f)
     val flyWingStroke = Color(0xFF546E7A)
 
@@ -598,26 +631,43 @@ private fun GenericCoinsStackGraphic(
     level: Int,
     currencySymbol: String,
     modifier: Modifier = Modifier,
-    size: Dp = 104.dp
+    size: Dp = 104.dp,
+    animationsEnabled: Boolean = true
 ) {
-    val animatedLevel by animateFloatAsState(
-        targetValue = level.toFloat(),
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "coinStackLevel"
-    )
-    val emblemOffsetXFraction by animateFloatAsState(
-        targetValue = if (level >= 2) 0.08f else 0f,
-        animationSpec = tween(durationMillis = 250),
-        label = "emblemOffsetX"
-    )
-    val emblemOffsetYFraction by animateFloatAsState(
-        targetValue = if (level >= 2) 0.06f else 0.02f,
-        animationSpec = tween(durationMillis = 250),
-        label = "emblemOffsetY"
-    )
+    val targetLevel = level.toFloat()
+    val targetOffsetX = if (level >= 2) 0.08f else 0f
+    val targetOffsetY = if (level >= 2) 0.06f else 0.02f
+
+    val animatedLevel: Float
+    val emblemOffsetXFraction: Float
+    val emblemOffsetYFraction: Float
+    if (animationsEnabled) {
+        val stateLevel by animateFloatAsState(
+            targetValue = targetLevel,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            ),
+            label = "coinStackLevel"
+        )
+        val stateOffsetX by animateFloatAsState(
+            targetValue = targetOffsetX,
+            animationSpec = tween(durationMillis = 250),
+            label = "emblemOffsetX"
+        )
+        val stateOffsetY by animateFloatAsState(
+            targetValue = targetOffsetY,
+            animationSpec = tween(durationMillis = 250),
+            label = "emblemOffsetY"
+        )
+        animatedLevel = stateLevel
+        emblemOffsetXFraction = stateOffsetX
+        emblemOffsetYFraction = stateOffsetY
+    } else {
+        animatedLevel = targetLevel
+        emblemOffsetXFraction = targetOffsetX
+        emblemOffsetYFraction = targetOffsetY
+    }
     val haloColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
 
     Box(

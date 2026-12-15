@@ -2,6 +2,7 @@ package com.baonko.app.ui.settings
 
 import androidx.lifecycle.ViewModelStore
 import com.baonko.app.data.SettingsRepository
+import com.baonko.app.model.AppColorPalette
 import com.baonko.app.model.AppThemeMode
 import com.baonko.app.model.MAX_CURRENCY_LENGTH
 import com.baonko.app.model.MAX_USER_NAME_LENGTH
@@ -23,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -177,6 +179,61 @@ class SettingsViewModelTest {
 
         persistenceScope.cancel()
     }
+
+    @Test
+    fun updateCustomizationPreferences_updatesPaletteDynamicColorAndDisableAnimations() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = SettingsViewModel(settingsRepository = repository)
+
+        val collectJob = launch { viewModel.settings.collect {} }
+        advanceUntilIdle()
+
+        viewModel.updateColorPalette(AppColorPalette.BERRY_PURPLE)
+        viewModel.updateUseDynamicColor(true)
+        viewModel.updateDisableAnimations(true)
+        advanceUntilIdle()
+
+        val updated = viewModel.settings.value!!
+        assertEquals(AppColorPalette.BERRY_PURPLE, updated.colorPalette)
+        assertTrue(updated.useDynamicColor)
+        assertTrue(updated.disableAnimations)
+
+        viewModel.updateUseDynamicColor(false)
+        viewModel.updateDisableAnimations(false)
+        advanceUntilIdle()
+
+        val reverted = viewModel.settings.value!!
+        assertEquals(AppColorPalette.BERRY_PURPLE, reverted.colorPalette)
+        assertFalse(reverted.useDynamicColor)
+        assertFalse(reverted.disableAnimations)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun updateCustomizationPreferences_completesOnPersistenceScopeAfterViewModelCleared() = runTest {
+        val repository = FakeSettingsRepository(writeDelayMillis = 50L)
+        val persistenceScope = CoroutineScope(SupervisorJob() + testDispatcher)
+        val viewModel = SettingsViewModel(
+            settingsRepository = repository,
+            persistenceScope = persistenceScope
+        )
+
+        val store = ViewModelStore()
+        store.put("settings", viewModel)
+
+        viewModel.updateColorPalette(AppColorPalette.SUNSET_AMBER)
+        viewModel.updateUseDynamicColor(true)
+        viewModel.updateDisableAnimations(true)
+        store.clear()
+        advanceUntilIdle()
+
+        assertEquals(AppColorPalette.SUNSET_AMBER, repository.currentState.colorPalette)
+        assertTrue(repository.currentState.useDynamicColor)
+        assertTrue(repository.currentState.disableAnimations)
+
+        persistenceScope.cancel()
+    }
 }
 
 private class FakeSettingsRepository(
@@ -202,6 +259,21 @@ private class FakeSettingsRepository(
     override suspend fun updateThemeMode(themeMode: AppThemeMode) {
         if (writeDelayMillis > 0L) delay(writeDelayMillis)
         state.value = state.value.copy(themeMode = themeMode)
+    }
+
+    override suspend fun updateColorPalette(palette: AppColorPalette) {
+        if (writeDelayMillis > 0L) delay(writeDelayMillis)
+        state.value = state.value.copy(colorPalette = palette)
+    }
+
+    override suspend fun updateUseDynamicColor(enabled: Boolean) {
+        if (writeDelayMillis > 0L) delay(writeDelayMillis)
+        state.value = state.value.copy(useDynamicColor = enabled)
+    }
+
+    override suspend fun updateDisableAnimations(disabled: Boolean) {
+        if (writeDelayMillis > 0L) delay(writeDelayMillis)
+        state.value = state.value.copy(disableAnimations = disabled)
     }
 
     override suspend fun updateReminderTime(hour: Int, minute: Int) {

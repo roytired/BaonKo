@@ -2,6 +2,8 @@ package com.baonko.app.model
 
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserSettingsTest {
@@ -42,5 +44,31 @@ class UserSettingsTest {
         assertEquals("Student", blankSettings.displayName)
         assertEquals("Pesos", blankSettings.displayCurrency)
         assertEquals("₱", blankSettings.currencySymbol)
+    }
+
+    @Test
+    fun userSettings_defaultsKeepBackwardCompatibleCustomizationFlags() {
+        val defaults = UserSettings()
+        assertEquals(AppColorPalette.MONEY_GREEN, defaults.colorPalette)
+        assertFalse(defaults.useDynamicColor)
+        assertFalse(defaults.disableAnimations)
+    }
+
+    @Test
+    fun colorPaletteFromStoredName_resolvesAllValidEntriesAndFallsBackToMoneyGreen() {
+        AppColorPalette.entries.forEach { palette ->
+            assertEquals(palette, AppColorPalette.fromStoredName(palette.name))
+        }
+        assertEquals(AppColorPalette.MONEY_GREEN, AppColorPalette.fromStoredName(null))
+        assertEquals(AppColorPalette.MONEY_GREEN, AppColorPalette.fromStoredName(""))
+        assertEquals(AppColorPalette.MONEY_GREEN, AppColorPalette.fromStoredName("UNKNOWN_PALETTE"))
+    }
+
+    @Test
+    fun areAppAnimationsEnabled_requiresBothInAppAndSystemAnimationsActive() {
+        assertTrue(areAppAnimationsEnabled(disableAnimations = false, systemAnimationsDisabled = false))
+        assertFalse(areAppAnimationsEnabled(disableAnimations = true, systemAnimationsDisabled = false))
+        assertFalse(areAppAnimationsEnabled(disableAnimations = false, systemAnimationsDisabled = true))
+        assertFalse(areAppAnimationsEnabled(disableAnimations = true, systemAnimationsDisabled = true))
     }
 }

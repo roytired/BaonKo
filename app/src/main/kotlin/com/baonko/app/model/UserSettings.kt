@@ -19,6 +19,20 @@ enum class AppThemeMode(val label: String) {
     }
 }
 
+enum class AppColorPalette(val label: String) {
+    MONEY_GREEN("Green"),
+    OCEAN_BLUE("Ocean"),
+    BERRY_PURPLE("Berry"),
+    SUNSET_AMBER("Amber"),
+    NEUTRAL_SLATE("Slate");
+
+    companion object {
+        fun fromStoredName(name: String?): AppColorPalette {
+            return entries.firstOrNull { it.name == name } ?: MONEY_GREEN
+        }
+    }
+}
+
 /**
  * Holds all user-configurable preferences saved offline in DataStore.
  */
@@ -26,6 +40,9 @@ data class UserSettings(
     val userName: String = "Juan",
     val currency: String = "Pesos",
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val colorPalette: AppColorPalette = AppColorPalette.MONEY_GREEN,
+    val useDynamicColor: Boolean = false,
+    val disableAnimations: Boolean = false,
     val reminderHour: Int = 7,
     val reminderMinute: Int = 0,
     val carryOverLeftover: Boolean = false,
@@ -44,6 +61,14 @@ data class UserSettings(
     val formattedReminderTime: String
         get() = formatReminderTime(reminderHour, reminderMinute)
 }
+
+/**
+ * Returns true when both the in-app and Android system animation settings allow motion.
+ */
+fun areAppAnimationsEnabled(
+    disableAnimations: Boolean,
+    systemAnimationsDisabled: Boolean
+): Boolean = !disableAnimations && !systemAnimationsDisabled
 
 /**
  * Truncates [input] to at most [maxLength] UTF-16 code units without splitting a surrogate pair.

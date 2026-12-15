@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.baonko.app.model.AppColorPalette
 import com.baonko.app.model.AppThemeMode
 import com.baonko.app.model.UserSettings
 import java.io.IOException
@@ -32,6 +33,9 @@ interface SettingsRepository {
     suspend fun updateUserName(name: String)
     suspend fun updateCurrency(currency: String)
     suspend fun updateThemeMode(themeMode: AppThemeMode)
+    suspend fun updateColorPalette(palette: AppColorPalette)
+    suspend fun updateUseDynamicColor(enabled: Boolean)
+    suspend fun updateDisableAnimations(disabled: Boolean)
     suspend fun updateReminderTime(hour: Int, minute: Int)
     suspend fun updateReminderTimeAndZone(hour: Int, minute: Int, zoneSignature: String)
     suspend fun updateCarryOverLeftover(carryOver: Boolean)
@@ -65,6 +69,9 @@ class DataStoreSettingsRepository(
                 userName = prefs[KEY_USER_NAME] ?: "Juan",
                 currency = prefs[KEY_CURRENCY] ?: "Pesos",
                 themeMode = AppThemeMode.fromStoredName(prefs[KEY_THEME_MODE]),
+                colorPalette = AppColorPalette.fromStoredName(prefs[KEY_COLOR_PALETTE]),
+                useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: false,
+                disableAnimations = prefs[KEY_DISABLE_ANIMATIONS] ?: false,
                 reminderHour = prefs[KEY_REMINDER_HOUR] ?: 7,
                 reminderMinute = prefs[KEY_REMINDER_MINUTE] ?: 0,
                 carryOverLeftover = prefs[KEY_CARRY_OVER_LEFTOVER] ?: false,
@@ -91,6 +98,24 @@ class DataStoreSettingsRepository(
     override suspend fun updateThemeMode(themeMode: AppThemeMode) {
         safeEdit { prefs ->
             prefs[KEY_THEME_MODE] = themeMode.name
+        }
+    }
+
+    override suspend fun updateColorPalette(palette: AppColorPalette) {
+        safeEdit { prefs ->
+            prefs[KEY_COLOR_PALETTE] = palette.name
+        }
+    }
+
+    override suspend fun updateUseDynamicColor(enabled: Boolean) {
+        safeEdit { prefs ->
+            prefs[KEY_USE_DYNAMIC_COLOR] = enabled
+        }
+    }
+
+    override suspend fun updateDisableAnimations(disabled: Boolean) {
+        safeEdit { prefs ->
+            prefs[KEY_DISABLE_ANIMATIONS] = disabled
         }
     }
 
@@ -139,6 +164,9 @@ class DataStoreSettingsRepository(
         private val KEY_USER_NAME = stringPreferencesKey("user_name")
         private val KEY_CURRENCY = stringPreferencesKey("currency")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_COLOR_PALETTE = stringPreferencesKey("color_palette")
+        private val KEY_USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
+        private val KEY_DISABLE_ANIMATIONS = booleanPreferencesKey("disable_animations")
         private val KEY_REMINDER_HOUR = intPreferencesKey("reminder_hour")
         private val KEY_REMINDER_MINUTE = intPreferencesKey("reminder_minute")
         private val KEY_CARRY_OVER_LEFTOVER = booleanPreferencesKey("carry_over_leftover")
